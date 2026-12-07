@@ -2,7 +2,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import { compactCheckpointSource, isCompactCheckpointSource } from '@deepseek-ai/dsh-compaction'
-import { foldSurface } from '@deepseek-ai/dsh-session/surface'
+import { foldSurface } from '@deepseek-ai/dsh-session-store'
 import { decodeNativeCompactionCheckpoint } from './native-compaction.ts'
 import { taskFailure } from './adaptive-task-store.ts'
 

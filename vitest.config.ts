@@ -21,6 +21,9 @@ export default defineConfig({
     __CODEX_CONNECT_VERSION__: JSON.stringify(packageVersion),
   },
   test: {
+    // Source fixtures use the pinned SDK, where the surface fold had its original export.
+    // Packaged Host checks resolve the alpha.4 dependency directly.
+    alias: { '@deepseek-ai/dsh-session-store': '@deepseek-ai/dsh-session/surface' },
     projects: [
       { extends: true, test: { name: 'unit', include: ['tests/**/*.spec.{ts,tsx}'], exclude: ['tests/browser/**', ...developmentSdkFixtures] } },
       { extends: true, test: { name: 'source-fixtures', include: developmentSdkFixtures, setupFiles: ['tests/adaptive-task-dev-sdk.setup.ts'] } },

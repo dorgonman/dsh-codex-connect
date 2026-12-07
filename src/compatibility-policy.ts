@@ -24,6 +24,7 @@ export const DSH_PLUGIN_API_PACKAGES = [
   '@deepseek-ai/dsh-llm-pi-ai',
   '@deepseek-ai/dsh-fs',
   '@deepseek-ai/dsh-session',
+  '@deepseek-ai/dsh-session-store',
   '@deepseek-ai/dsh-settings',
   '@deepseek-ai/dsh-timeout',
   '@deepseek-ai/dsh-tools',

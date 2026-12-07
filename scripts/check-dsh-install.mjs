@@ -34,6 +34,12 @@ const CORDIS_FIXTURE_PEERS = {
     '@deepseek-ai/cordis-plugin-loader': '1.2.0-alpha.1',
     '@deepseek-ai/cordis-plugin-timer': '1.3.0-alpha.1',
   },
+  '4.2.0-alpha.3': {
+    '@deepseek-ai/cordis-plugin-group': '1.2.0-alpha.3',
+    '@deepseek-ai/cordis-plugin-include': '1.2.0-alpha.3',
+    '@deepseek-ai/cordis-plugin-loader': '1.2.0-alpha.3',
+    '@deepseek-ai/cordis-plugin-timer': '1.3.0-alpha.3',
+  },
 }
 
 export class InfrastructureCheckError extends Error {}
