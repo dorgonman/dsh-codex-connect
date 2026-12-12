@@ -43,6 +43,7 @@
     "lint:source": "eslint src --max-warnings=0 && node scripts/check-source-lint.mjs",
     "build": "tsdown",
     "test": "vitest run",
+    "test:maintained-host": "node scripts/check-maintained-host.mjs",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.client.json",
     "check:compatibility": "node scripts/check-compatibility.mjs",

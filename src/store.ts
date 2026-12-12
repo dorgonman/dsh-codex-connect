@@ -4,8 +4,9 @@
  */
 
 import { createHash } from 'node:crypto'
+import { lstatSync, readFileSync } from 'node:fs'
 import { mkdir, open, rm } from 'node:fs/promises'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import type { Credential, CredentialInfo, CredentialStore, OAuthCredential } from '@earendil-works/pi-ai'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
@@ -17,7 +18,7 @@ import {
 /** Provider route and pi-ai provider id owned by this bundle. */
 export const OPENAI_CODEX_PROVIDER = 'openai-codex'
 
-/** Basename of the OAuth document inside the Harness home. */
+/** Basename of the OAuth document inside the selected account directory. */
 export const OPENAI_CODEX_AUTH_FILENAME = '.openai-codex-auth.json'
 
 /** Current multi-account on-disk format. */
@@ -193,12 +194,27 @@ function serializeDocument(document: AuthDocument): string {
 }
 
 /**
- * Resolve the default OAuth document path.
+ * Select only the OAuth store. A local operator may point two homes at the
+ * same document, so both writers use the same lock even during token rotation.
+ * Never follow another home's selection recursively.
  * @param dshHome - optional Harness-home override.
  * @returns the absolute owner-only document path.
  */
 export function openAICodexAuthPath(dshHome?: string): string {
-  return resolve(join(resolveDshHome(dshHome), OPENAI_CODEX_AUTH_FILENAME))
+  const home = resolveDshHome(dshHome)
+  const selector = join(home, '.openai-codex-auth-home')
+  const info = lstatSync(selector, { throwIfNoEntry: false })
+  if (info === undefined) return join(home, OPENAI_CODEX_AUTH_FILENAME)
+  if (!info.isFile() || info.size > 4096 || (process.getuid !== undefined && info.uid !== process.getuid())) {
+    throw new Error('openai-codex: expected a small operator-owned .openai-codex-auth-home file')
+  }
+  assertOwnerOnly(selector, info.mode)
+  const directory = readFileSync(selector, 'utf8').trim()
+  if (!isAbsolute(directory) || /[\r\n\0]/u.test(directory)
+    || (process.platform === 'win32' && !/^[a-z]:[\\/]/iu.test(directory))) {
+    throw new Error('openai-codex: .openai-codex-auth-home must contain one absolute local directory')
+  }
+  return resolve(directory, OPENAI_CODEX_AUTH_FILENAME)
 }
 
 /** File-backed pi-ai store scoped to the single OpenAI Codex provider. */
@@ -210,7 +226,7 @@ export class OpenAICodexCredentialStore implements CredentialStore {
   readonly version1BackupFilename: string
 
   /**
-   * @param filename - explicit document path, defaulting under `$DSH_HOME`.
+   * @param filename - explicit document path, otherwise selected by the local Harness home.
    */
   constructor(filename: string = openAICodexAuthPath()) {
     this.filename = resolve(filename)
