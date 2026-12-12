@@ -35,7 +35,8 @@ adapter build. With the dependencies installed, run `pnpm run build` followed
 by `pnpm run test:maintained-host <built-harness-checkout>` on the Host's Node
 runtime. This checks the compiled plugin in a temporary profile, including
 catalog loading, pending status, model resolution and request preparation.
-It does not dispatch a request or verify account access.
+It exercises missing, malformed and rejected authorization with synthetic
+responses and sockets blocked. Live account access needs separate verification.
 
 Each home uses its own OAuth store by default. To share an existing account
 store, place the absolute local directory containing the existing OAuth document

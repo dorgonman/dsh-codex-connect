@@ -3,10 +3,73 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
+import { Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { mock } from 'node:test'
 import { createInstalledHostContext } from './installed-host-context.mjs'
 import { validateRuntimeProjection } from './check-installed-runtime.mjs'
+
+const digest = async path => createHash('sha256').update(await readFile(path)).digest('hex')
+
+// Drive the compiled Host's public terminal stream. Only the OAuth document and
+// HTTP responses are synthetic. No sockets or persistent profile are available.
+async function checkAuthFailures(llm, codex, home, catalog) {
+  const provider = 'openai-codex'
+  const filename = codex.openAICodexAuthPath()
+  assert.equal(dirname(filename), home)
+  const cases = [
+    ['missing', 'MISSING_CREDENTIAL', /select an account or sign in/u],
+    ['malformed', 'INVALID_CREDENTIAL', /Check the selected account directory/u],
+    ['refresh', 'ACCOUNT_SIGN_IN_REQUIRED', /Sign in again/u],
+    [401, 'AUTH', /Sign in again/u],
+    [403, 'AUTH', /Check model access/u],
+  ]
+  for (const [scenario, code, guidance] of cases) {
+    let intercepted = 0
+    globalThis.fetch = async input => {
+      intercepted++
+      if (scenario === 'refresh') {
+        assert.ok(String(input).endsWith('/oauth/token'))
+        return Response.json({ error: 'invalid_grant' }, { status: 401 })
+      }
+      assert.equal(String(input), 'https://chatgpt.com/backend-api/codex/responses')
+      assert.equal(typeof scenario, 'number')
+      return Response.json({ error: { message: 'synthetic-provider-denial' } }, { status: scenario })
+    }
+    if (scenario === 'malformed') await writeFile(filename, '{}', { mode: 0o600 })
+    if (scenario === 'refresh' || typeof scenario === 'number') {
+      const accountId = 'synthetic-only'
+      const access = 'e30.' + Buffer.from(JSON.stringify({
+        'https://api.openai.com/auth': { chatgpt_account_id: accountId },
+      })).toString('base64url') + '.fixture'
+      await new codex.OpenAICodexCredentialStore().modify(provider, async () => ({
+        type: 'oauth', accountId, access, refresh: 'synthetic-only', expires: scenario === 'refresh' ? 1 : Date.now() + 3_600_000,
+      }))
+    }
+    const before = scenario === 'missing' ? undefined : await digest(filename)
+    const prepared = await llm.prepareCall({ provider, model: 'gpt-6.2-sol' })
+    const events = []
+    for await (const event of prepared.stream({ ...prepared.config, messages: [] })) events.push(event)
+    assert.equal(events.filter(event => event.type === 'finish').length, 1)
+    const terminal = events.at(-1)
+    assert.equal(terminal.type, 'finish')
+    assert.equal(terminal.reason.kind, 'error')
+    const failure = terminal.reason.failure
+    assert.equal(failure.code, code, String(scenario))
+    assert.equal(failure.status, typeof scenario === 'number' ? scenario : undefined)
+    assert.match(failure.message, guidance)
+    assert.doesNotMatch(JSON.stringify(events), /synthetic-provider-denial|synthetic-only|\.fixture|TypeError/u)
+    assert.equal(intercepted, scenario === 'missing' || scenario === 'malformed' ? 0 : 1)
+    assert.deepEqual(await llm.listModels(provider), catalog)
+    assert.equal(llm.modelPendingReason('held-provider', 'held'), 'Await owner admission')
+    await assert.rejects(llm.prepareCall({ provider: 'held-provider', model: 'held' }), { code: 'MODEL_PENDING' })
+    if (before === undefined) await assert.rejects(readFile(filename), { code: 'ENOENT' })
+    else assert.equal(await digest(filename), before)
+    await rm(filename, { force: true })
+    console.log({ scenario, code, intercepted })
+  }
+}
 
 // Exercise the actual bundle and Host resolver, without loading either daily profile.
 const [hostDir, pluginDir = join(import.meta.dirname, '..')] = process.argv.slice(2)
@@ -18,6 +81,7 @@ assert.equal(version, '0.2.3-alpha.4')
 assert.equal(pkg.name, 'dsh-codex-connect')
 const home = await mkdtemp(join(tmpdir(), 'codex-maintained-'))
 process.env.DSH_HOME = home
+const sockets = mock.method(Socket.prototype, 'connect', () => { throw new Error('No sockets in the maintained Host check') })
 globalThis.fetch = () => { throw new Error('No network in the maintained Host check') }
 try {
   const profile = join(home, 'profiles', 'test')
@@ -38,7 +102,6 @@ try {
     dependencies: { [pkg.name]: pkg.version },
     dsh: { profile: { bundles: [pkg.name] } },
   }))
-  const digest = async path => createHash('sha256').update(await readFile(path)).digest('hex')
   const adapter = createRequire(host).resolve('@deepseek-ai/dsh-llm-pi-ai')
   assert.equal(await realpath(adapter), await realpath(resolve(hostDir, 'packages/llm/llm-pi-ai/lib/index.js')))
   console.log({
@@ -49,7 +112,9 @@ try {
   try {
     const { default: LlmRuntime } = await importHost('@deepseek-ai/dsh-llm')
     await ctx.plugin(LlmRuntime)
-    await ctx.plugin(await importHost('@deepseek-ai/dsh-llm-pi-ai'), {})
+    await ctx.plugin(await importHost('@deepseek-ai/dsh-llm-pi-ai'), {
+      providers: { 'held-provider': { models: [{ id: 'held', pendingReason: 'Await owner admission' }] } },
+    })
     const codex = await importProfile(pkg.name)
     const registration = await ctx.plugin(codex, {})
     const provider = 'openai-codex'
@@ -66,11 +131,14 @@ try {
       resolved.push(model)
     }
     console.log(validateRuntimeProjection(ctx.llm.listProviders(), resolved))
+    await checkAuthFailures(ctx.llm, codex, home, catalog)
+    assert.equal(sockets.mock.callCount(), 0)
     await registration.dispose()
     assert.equal(ctx.llm.listProviders().some(entry => entry.id === provider), false)
   } finally {
     await ctx.fiber.dispose()
   }
 } finally {
+  sockets.mock.restore()
   await rm(home, { recursive: true, force: true })
 }

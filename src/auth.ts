@@ -76,7 +76,9 @@ export async function readOpenAICodexRequestAuth(
 ): Promise<{ access: string; accountId: string }> {
   try {
     signal?.throwIfAborted()
-    const credentials = await store.captureActiveAccount()
+    const credentials = await store.captureActiveAccount().catch(() => {
+      throw new OpenAICodexRequestAuthError('INVALID_CREDENTIAL')
+    })
     const models = createModels({ credentials })
     const provider = openaiCodexProvider()
     models.setProvider({ ...provider, auth: { ...provider.auth, oauth: openaiCodexOAuth } })

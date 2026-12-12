@@ -14,6 +14,7 @@ import type { ResolvedPiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import type { OpenAICodexCredentialStore } from './store.ts'
 import { readOpenAICodexRequestAuth } from './auth.ts'
+import { OpenAICodexRequestAuthError } from './auth-error.ts'
 import { ConversationSpeedRegistry } from './conversation-speed.ts'
 import { currentCapturedSpeed, currentSpeedRequestAccount, recordSpeedRequestAccount, streamWithSpeedRequestScope } from './speed-request-scope.ts'
 import { projectOpenAICodexSpeedPayload } from './speed-mode-contract.ts'
@@ -97,6 +98,21 @@ export function withOpenAICodexFastMode(
 function rejectRetiredReserve(provider: string, model: string): void {
   if (provider === OPENAI_CODEX_PROVIDER && model === 'gpt-reserve') {
     throw new LlmError('Luna Reserve has been removed. Select an ordinary model explicitly to continue this conversation. No model request was sent.', 'MODEL_RETIRED')
+  }
+}
+
+/** The Host preserves LlmError facts and treats arbitrary SDK error codes as UNKNOWN. */
+function throwRequestAuthFailure(error: unknown): never {
+  if (!(error instanceof OpenAICodexRequestAuthError)) throw error
+  switch (error.code) {
+    case 'REAUTH_REQUIRED':
+      throw new LlmError('OpenAI Codex authorization expired or was revoked. Sign in again in Codex Connect.', 'ACCOUNT_SIGN_IN_REQUIRED')
+    case 'AUTH_FAILED':
+      throw new LlmError('OpenAI Codex could not verify the account. Check the connection and try again.', 'AUTH')
+    case 'INVALID_CREDENTIAL':
+    case 'MISSING_CREDENTIAL':
+    case 'ABORTED':
+      throw new LlmError(error.message, error.code)
   }
 }
 
@@ -344,7 +360,7 @@ export function createOpenAICodexAdapter(
     profiles: currentProfiles,
     resolveApiKey: async () => {
       const operation = async () => {
-        const auth = await readOpenAICodexRequestAuth(credentials)
+        const auth = await readOpenAICodexRequestAuth(credentials).catch(throwRequestAuthFailure)
         recordSpeedRequestAccount(auth.accountId)
         return auth.access
       }

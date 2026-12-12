@@ -84,7 +84,9 @@ it.each(['adapter', 'shared-auth'])('contains real refresh failures at the %s ex
       ? await runAdapter(credentials)
       : { events: [], error: await readOpenAICodexRequestAuth(credentials).catch((error: unknown) => error) }
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(result.error).toMatchObject({ code: 'AUTH_FAILED', message: 'OpenAI Codex operation failed. Please try again.' })
+    expect(result.error).toMatchObject(consumer === 'adapter'
+      ? { code: 'AUTH', message: 'OpenAI Codex could not verify the account. Check the connection and try again.' }
+      : { code: 'AUTH_FAILED', message: 'OpenAI Codex operation failed. Please try again.' })
     expect(result.error).not.toHaveProperty('cause')
     const output = inspect(result, { depth: null }) + JSON.stringify(result)
       + JSON.stringify(logging.map(logger => logger.mock.calls))
