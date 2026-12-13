@@ -309,6 +309,29 @@ describe('Codex model visibility in Chromium', () => {
     expect(mutate).not.toHaveBeenCalled()
   })
 
+  it('offers GPT-6.3-Astra even when the prior selection only contains 6.2', async () => {
+    const models = [
+      { id: 'gpt-6.2-astra', name: 'GPT-6.2-Astra' },
+      { id: 'gpt-6.3-astra', name: 'GPT-6.3-Astra' },
+      { id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol' },
+    ]
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      expect(String(input)).toBe(OPENAI_CODEX_MODEL_CATALOG_PATH)
+      return Response.json(modelCatalogFixture(models))
+    }))
+    const { scope, mutate } = settingsScopeFixture({ models: ['gpt-6.2-astra'] })
+    root.render(createElement(OpenAICodexConfiguration, { scope, t }))
+    const astra = page.getByRole('checkbox', { name: /GPT-6\.3-Astra/u })
+    await expect.element(astra).toBeVisible()
+    await expect.element(astra).not.toBeChecked()
+    await astra.click()
+    expect(mutate).not.toHaveBeenCalled()
+    await page.getByRole('button', { name: en.save }).click()
+    await vi.waitFor(() => {
+      expect(scope.getSnapshot().value?.models).toEqual(['gpt-6.2-astra', 'gpt-6.3-astra'])
+    })
+  })
+
   it('shows the full catalog, saves a subset, and stays inside a narrow viewport', async () => {
     const models = [
       { id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol' },

@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
-import { fixtureDshVersion } from './runtime-identity-fixtures.ts'
 
 const install = await readFile(new URL('../INSTALL.md', import.meta.url), 'utf8')
 const compatibility = JSON.parse(await readFile(new URL('../verified-compatibility.json', import.meta.url), 'utf8'))
@@ -31,11 +30,9 @@ describe('installation version guidance', () => {
       !entry.verifiedDshVersions.includes(version))).toBe(true)
   })
 
-  it('admits only the maintained host and keeps historical pairings out of the source manifest', async () => {
+  it('retires the four oldest source pairings', async () => {
     const declared = JSON.parse(await readFile(new URL('../compatibility.json', import.meta.url), 'utf8'))
-    expect(declared.dshPluginApi.admission).toEqual({ exact: true })
-    expect(declared.dshPluginApi.version).toBe(fixtureDshVersion)
-    expect(declared.dshPluginApi.versions).toEqual([fixtureDshVersion])
+    expect(declared.dshPluginApi.versions).toEqual([...alpha17Hosts, '0.2.3-alpha.3', '0.3.0-alpha.1', '0.3.0-rc.1'])
   })
 
   it('preserves historical pairings including the first rc.5 support', () => {
@@ -135,10 +132,13 @@ describe('installation version guidance', () => {
     for (const guide of [english, chinese]) {
       const quickStart = guide.slice(0, guide.indexOf('### 2.'))
       const versionCheck = quickStart.indexOf('dsh --version')
-      const command = quickStart.indexOf('dsh plugin --profile web add dsh-codex-connect@0.2.0-alpha.15')
+      const command = quickStart.indexOf('dsh plugin --profile web add dsh-codex-connect@0.2.0-alpha.16')
       expect(versionCheck).toBeGreaterThan(0)
       expect(command).toBeGreaterThan(versionCheck)
-      expect(quickStart).toContain('`0.2.2-rc.1`')
+      expect(quickStart).toContain('`0.2.2-rc.5`')
+      expect(quickStart).toContain('`dsh-codex-connect@0.2.0-alpha.19`')
+      expect(quickStart).toContain('`0.2.2-rc.3`')
+      expect(quickStart).toContain('`0.2.3-alpha.3`')
       expect(quickStart).toContain('`dsh-codex-connect@latest`')
       expect(quickStart).not.toContain('0.2.0-alpha.10')
       expect(guide).toContain('release-notes/README.md')
@@ -149,7 +149,7 @@ describe('installation version guidance', () => {
     expect(chinese).toContain('**Luna Reserve 已移除。**')
     expect(chinese).toContain('旧 `enableReserveFallback` 开关会被忽略')
     expect(chinese).toContain('不读取、迁移或删除')
-    expect(install).toContain('The verified default pair is Codex Connect `0.2.0-alpha.15` with DSH `0.2.2-rc.1`')
+    expect(install).toContain('The verified default pair is Codex Connect `0.2.0-alpha.16` with DSH `0.2.2-rc.5`')
     expect(install).toContain('Stock rc.1 keeps Task controls paused')
     expect(install).toContain('Luna Reserve has been removed')
   })

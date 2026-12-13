@@ -12,13 +12,20 @@ it.each(['0.1.7-rc.1', '0.1.7-rc.2', '0.2.0-rc.1', '0.2.0-rc.2'])('excludes reti
   expect(semver.satisfies(version, dshAdmission.range, { includePrerelease: true })).toBe(false)
 })
 
-it('admits only the pinned alpha.4 Host in both runtime and npm', () => {
-  const pinned = '0.2.3-alpha.4'
-  expect(dshAdmission.range).toBe(pinned)
-  expect(dshAdmission.verifiedVersions).toEqual([pinned])
-  expect(dshAdmission.classify(pinned)).toBe('verified')
-  expect(semver.satisfies(pinned, dshAdmission.range)).toBe(true)
-  for (const version of ['0.2.2-rc.5', '0.2.3-alpha.2', '0.2.3-alpha.3', '0.2.3-alpha.5', '0.2.3', '0.3.0-rc.1']) {
+it('admits the range while retaining supported exact versions and admitting only the tested version of the next minor', () => {
+  expect(dshAdmission.classify('0.2.1-alpha.1')).toBe('verified')
+  expect(dshAdmission.classify('0.2.2-alpha.3')).toBe('verified')
+  expect(dshAdmission.classify('0.2.2-alpha.2')).toBe('outside-range')
+  for (const version of ['0.2.2-rc.4', '0.2.2-rc.5', '0.2.3-alpha.2', '0.2.3-alpha.3', '0.3.0-alpha.1', '0.3.0-rc.1']) {
+    expect(dshAdmission.classify(version)).toBe('verified')
+    expect(semver.satisfies(version, dshAdmission.range)).toBe(true)
+  }
+  expect(dshAdmission.classify('0.2.2-rc.6')).toBe('unverified-in-range')
+  expect(dshAdmission.classify('0.2.3-alpha.1')).toBe('unverified-in-range')
+  expect(dshAdmission.classify('0.2.3-alpha.4')).toBe('unverified-in-range')
+  expect(semver.satisfies('0.2.3-alpha.4', dshAdmission.range)).toBe(false)
+  expect(dshAdmission.classify('0.2.3')).toBe('unverified-in-range')
+  for (const version of ['0.3.0-alpha.2', '0.3.0-rc.2', '0.3.0']) {
     expect(dshAdmission.classify(version)).toBe('outside-range')
     expect(semver.satisfies(version, dshAdmission.range, { includePrerelease: true })).toBe(false)
   }

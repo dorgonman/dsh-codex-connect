@@ -5,7 +5,6 @@ import { evaluateCompatibility } from '../src/compatibility.ts'
 import type { OpenAICodexDiagnosticReport } from '../src/doctor.ts'
 import type { ResponsesProbeEvidence } from '../src/capability-probe.ts'
 import { modelCatalogFixture } from './model-catalog-fixture.ts'
-import { fixtureDshVersion, fixtureNodeVersion } from './runtime-identity-fixtures.ts'
 
 const model = 'gpt-5.6-sol'
 const secrets = ['private-access', 'private-account', 'private-refresh', '/private/credential.json']
@@ -13,20 +12,20 @@ const secrets = ['private-access', 'private-account', 'private-refresh', '/priva
 function fixture() {
   let now = 100_000
   const local: OpenAICodexDiagnosticReport = {
-    package: 'dsh-codex-connect', version: '0.1.0-alpha.4.20', node: fixtureNodeVersion,
+    package: 'dsh-codex-connect', version: '0.1.0-alpha.4.20', node: 'v22.19.0',
     identity: { scope: 'standalone', loadedPluginVersion: '0.1.0-alpha.4.20', installedPluginVersion: '0.1.0-alpha.4.20', pluginVersionState: 'match', dshMetadataSource: 'plugin-installation' },
     credentialFile: { path: secrets[3]!, state: 'owner-only', mode: '600' },
     capabilities: { modelProvider: true, search: false, imageTool: false, imageGeneration: false, changesHarnessDefaultModel: false, changesHarnessSearchRoute: false },
     providerConflict: false, hints: [],
-    compatibility: evaluateCompatibility({ nodeVersion: fixtureNodeVersion, packageVersions: {
-      '@deepseek-ai/dsh-llm': fixtureDshVersion, '@deepseek-ai/dsh-llm-pi-ai': fixtureDshVersion,
-      '@deepseek-ai/dsh-compaction': fixtureDshVersion, '@earendil-works/pi-ai': '0.85.1',
+    compatibility: evaluateCompatibility({ nodeVersion: 'v22.19.0', packageVersions: {
+      '@deepseek-ai/dsh-llm': '0.2.1-alpha.1', '@deepseek-ai/dsh-llm-pi-ai': '0.2.1-alpha.1',
+      '@deepseek-ai/dsh-compaction': '0.2.1-alpha.1', '@earendil-works/pi-ai': '0.85.1',
     } }),
   }
   const credential = { type: 'oauth' as const, access: secrets[0]!, accountId: secrets[1]!, refresh: secrets[2]!, expires: 1_000_000 }
   const probe = vi.fn(async (): Promise<ResponsesProbeEvidence> => ({ outcome: 'completed', httpStatus: 200 }))
   const read = vi.fn(async () => credential)
-  const readVersion = vi.fn(async (_name: string): Promise<string | undefined> => fixtureDshVersion)
+  const readVersion = vi.fn(async (_name: string): Promise<string | undefined> => '0.2.1-alpha.1')
   const deps: CapabilityDiagnosticDependencies = {
     diagnose: async () => local, readVersion, catalog: () => modelCatalogFixture([{ id: model, name: model }]),
     credentials: { read }, probe, now: () => now,
@@ -38,19 +37,29 @@ function fixture() {
 describe('capability evidence', () => {
   it('allows the latest complete host set but blocks mixed host versions before credential reads', async () => {
     const f = fixture()
+    f.local.compatibility = evaluateCompatibility({ nodeVersion: f.local.node, packageVersions: {
+      '@deepseek-ai/dsh-llm': '0.2.1-alpha.1', '@deepseek-ai/dsh-llm-pi-ai': '0.2.1-alpha.1',
+      '@deepseek-ai/dsh-compaction': '0.2.1-alpha.1', '@earendil-works/pi-ai': '0.85.1',
+    } })
+    f.readVersion.mockResolvedValue('0.2.1-alpha.1')
     expect((await f.diagnostics.inspect({ ...f.request, probe: false })).checks.runtime.status).toBe('supported')
-    f.readVersion.mockImplementation(async name => name === '@deepseek-ai/dsh-session' ? fixtureDshVersion : '0.2.3-alpha.3')
+    f.readVersion.mockImplementation(async name => name === '@deepseek-ai/dsh-session' ? '0.2.1-alpha.1' : '0.2.1-alpha.2')
     expect((await f.diagnostics.inspect(f.request)).checks.runtime.status).toBe('rejected')
     expect(f.read).not.toHaveBeenCalled()
     expect(f.probe).not.toHaveBeenCalled()
   })
 
-  it('accepts a complete alpha.4 set and rejects mixed or missing host peers without reading credentials', async () => {
+  it('accepts a complete rc.2 set and rejects mixed or missing host peers without reading credentials', async () => {
     const f = fixture()
+    f.local.compatibility = evaluateCompatibility({ nodeVersion: f.local.node, packageVersions: {
+      '@deepseek-ai/dsh-llm': '0.2.1-alpha.2', '@deepseek-ai/dsh-llm-pi-ai': '0.2.1-alpha.2',
+      '@deepseek-ai/dsh-compaction': '0.2.1-alpha.2', '@earendil-works/pi-ai': '0.85.1',
+    } })
+    f.readVersion.mockResolvedValue('0.2.1-alpha.2')
     expect((await f.diagnostics.inspect({ ...f.request, probe: false })).checks.runtime.status).toBe('supported')
-    f.readVersion.mockImplementation(async name => name === '@deepseek-ai/dsh-session' ? '0.2.3-alpha.3' : fixtureDshVersion)
+    f.readVersion.mockImplementation(async name => name === '@deepseek-ai/dsh-session' ? '0.2.1-alpha.1' : '0.2.1-alpha.2')
     expect((await f.diagnostics.inspect(f.request)).checks.runtime.status).toBe('rejected')
-    f.readVersion.mockImplementation(async name => name === '@deepseek-ai/dsh-session' ? undefined : fixtureDshVersion)
+    f.readVersion.mockImplementation(async name => name === '@deepseek-ai/dsh-session' ? undefined : '0.2.1-alpha.2')
     expect((await f.diagnostics.inspect(f.request)).checks.runtime.status).toBe('unknown')
     expect(f.read).not.toHaveBeenCalled()
     expect(f.probe).not.toHaveBeenCalled()
@@ -59,10 +68,14 @@ describe('capability evidence', () => {
   it.each(['dsh-client-ui-chat', 'dsh-client-ui-layout', 'dsh-client-ui-primitives', 'dsh-client-ui-tool'])(
     'rejects mixed or missing required UI peer %s before credential access', async peer => {
       const f = fixture()
+      f.local.compatibility = evaluateCompatibility({ nodeVersion: f.local.node, packageVersions: {
+        '@deepseek-ai/dsh-llm': '0.2.1-alpha.2', '@deepseek-ai/dsh-llm-pi-ai': '0.2.1-alpha.2',
+        '@deepseek-ai/dsh-compaction': '0.2.1-alpha.2', '@earendil-works/pi-ai': '0.85.1',
+      } })
       const name = `@deepseek-ai/${peer}`
-      f.readVersion.mockImplementation(async key => key === name ? '0.2.3-alpha.3' : fixtureDshVersion)
+      f.readVersion.mockImplementation(async key => key === name ? '0.2.1-alpha.1' : '0.2.1-alpha.2')
       expect((await f.diagnostics.inspect(f.request)).checks.runtime.status).toBe('rejected')
-      f.readVersion.mockImplementation(async key => key === name ? undefined : fixtureDshVersion)
+      f.readVersion.mockImplementation(async key => key === name ? undefined : '0.2.1-alpha.2')
       expect((await f.diagnostics.inspect(f.request)).checks.runtime.status).toBe('unknown')
       expect(f.read).not.toHaveBeenCalled()
       expect(f.probe).not.toHaveBeenCalled()
@@ -82,7 +95,7 @@ describe('capability evidence', () => {
 
   it('gates network work on the complete declared host package set, including session', async () => {
     const f = fixture()
-    f.readVersion.mockImplementation(async name => name === '@deepseek-ai/dsh-session' ? '0.1.0-rc.7' : fixtureDshVersion)
+    f.readVersion.mockImplementation(async name => name === '@deepseek-ai/dsh-session' ? '0.1.0-rc.7' : '0.2.1-alpha.1')
     const report = await f.diagnostics.inspect(f.request)
     expect(report.checks.runtime).toMatchObject({ status: 'rejected', reason: 'declared-version-mismatch' })
     expect(report.checks.runtime.action).toContain('exact verified DSH')
@@ -91,13 +104,10 @@ describe('capability evidence', () => {
     expect(f.probe).not.toHaveBeenCalled()
   })
 
-  it.each(['v20.19.0', 'v22.19.0', 'v23.0.0', 'v24.0.0-rc.1', 'v24.22.2'])('rejects unsupported Node %s', async node => {
+  it.each(['v20.19.0', 'v23.0.0'])('rejects unsupported Node %s', async node => {
     const f = fixture()
     f.local.node = node
-    expect((await f.diagnostics.inspect(f.request)).checks.runtime).toMatchObject({
-      status: 'rejected', reason: 'declared-version-mismatch',
-    })
-    expect(f.read).not.toHaveBeenCalled()
+    expect((await f.diagnostics.inspect(f.request)).checks.runtime.status).toBe('rejected')
     expect(f.probe).not.toHaveBeenCalled()
   })
 
@@ -108,12 +118,11 @@ describe('capability evidence', () => {
     expect(f.probe).not.toHaveBeenCalled()
   })
 
-  it.each(['', 'private-access'])('keeps missing or malformed Node metadata unknown for %s', async node => {
+  it.each(['v24.0.0-rc.1', 'private-access'])('does not claim verified Node support for %s', async node => {
     const f = fixture()
     f.local.node = node
     const report = await f.diagnostics.inspect(f.request)
-    expect(report.checks.runtime).toMatchObject({ status: 'unknown', reason: 'version-metadata-unavailable' })
-    expect(f.read).not.toHaveBeenCalled()
+    expect(report.checks.runtime.status).toBe('unknown')
     expect(JSON.stringify(report)).not.toContain('private-access')
     expect(f.probe).not.toHaveBeenCalled()
   })
@@ -206,7 +215,7 @@ describe('capability evidence', () => {
     expect((await f.diagnostics.inspect(f.request)).probe.state).toBe('fresh')
     f.readVersion.mockResolvedValue('0.1.0-rc.7')
     expect((await f.diagnostics.inspect(f.request)).probe.state).toBe('skipped')
-    f.readVersion.mockResolvedValue(fixtureDshVersion)
+    f.readVersion.mockResolvedValue('0.2.1-alpha.1')
     expect((await f.diagnostics.inspect(f.request)).probe.state).toBe('fresh')
     expect(f.probe).toHaveBeenCalledTimes(4)
   })

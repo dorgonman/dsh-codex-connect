@@ -1,21 +1,7 @@
 import { expect, it } from 'vitest'
-import { verifiedTaskHostVersions } from '../src/adaptive-task-host-versions.mjs'
-import { dshAdmission } from '../src/dsh-admission.mjs'
-// @ts-expect-error Synthetic recovery build helper is plain Node.
-import { recoveryFixtureVersions } from '../scripts/adaptive-task-recovery-hosts.mjs'
 import { recoveryCases, RECOVERY_CASES, recoveryRuntimePackages, RC2_RECOVERY_RUNTIME_PACKAGES } from '../scripts/adaptive-task-recovery-contract.mjs'
 // @ts-expect-error Plain Node matrix helper is outside the source build.
 import { assertDelegationMatrix, inspectDelegationMatrixReport, PHASE2_REQUIRED_CASES, PHASE2_RUNTIME_PACKAGES } from '../scripts/adaptive-task-delegation-matrix-contract.mjs'
-
-it('keeps the full historical recovery matrix separate from installed Task admission', () => {
-  const older = recoveryFixtureVersions('v22.19.0')
-  const current = recoveryFixtureVersions('v24.22.3')
-  expect(older).toHaveLength(14)
-  expect(current).toEqual([...older, '0.2.2-rc.4', '0.2.2-rc.5'])
-  expect(verifiedTaskHostVersions).toEqual([])
-  expect(dshAdmission.verifiedVersions).toEqual(['0.2.3-alpha.4'])
-  for (const host of current) expect(dshAdmission.classify(host)).toBe('outside-range')
-})
 
 const versions = ['0.1.2-rc.1', '0.1.5-alpha.1', '0.1.5-rc.1', '0.1.5-rc.2']
 const digest = 'a'.repeat(64)

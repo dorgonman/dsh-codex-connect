@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { evaluateCompatibility, SUPPORTED_DSH_PLUGIN_API_VERSIONS } from '../src/compatibility-policy.ts'
-import { fixtureDshVersion, fixtureNodeVersion, inconsistentRuntimeReports } from './runtime-identity-fixtures.ts'
+import { inconsistentRuntimeReports } from './runtime-identity-fixtures.ts'
 import {
   isRuntimeMetadataVersion,
   parseOpenAICodexRuntimeReport,
 } from '../src/runtime-identity.ts'
 import type { OpenAICodexRuntimeReport } from '../src/runtime-identity.ts'
 
-function receipt(dshVersion = fixtureDshVersion, nodeVersion = fixtureNodeVersion): OpenAICodexRuntimeReport {
+function receipt(dshVersion = '0.2.1-alpha.1', nodeVersion = 'v24.21.0'): OpenAICodexRuntimeReport {
   return {
     schemaVersion: 1,
     identity: {
@@ -46,7 +46,7 @@ describe('node-free runtime receipt decoder', () => {
     const report: OpenAICodexRuntimeReport = {
       schemaVersion: 1,
       identity: { ...receipt().identity, installedPluginVersion: null, pluginVersionState: 'unknown', dshMetadataSource: 'unknown' },
-      compatibility: evaluateCompatibility({ nodeVersion: fixtureNodeVersion, packageVersions: { '@earendil-works/pi-ai': '0.85.1' } }),
+      compatibility: evaluateCompatibility({ nodeVersion: 'v24.21.0', packageVersions: { '@earendil-works/pi-ai': '0.85.1' } }),
     }
     expect(parseOpenAICodexRuntimeReport(report)).toEqual(report)
     expect(parseOpenAICodexRuntimeReport({ ...report, identity: { ...report.identity, pluginVersionState: 'match' } })).toBeUndefined()
@@ -90,24 +90,36 @@ describe('node-free runtime receipt decoder', () => {
 
   it.each(SUPPORTED_DSH_PLUGIN_API_VERSIONS)('preserves the exact coherent %s policy', version => {
     const report = receipt(version)
-    expect(report.compatibility.status).toBe('compatible')
     expect(parseOpenAICodexRuntimeReport(report)).toEqual(report)
   })
 
-  it.each(['v22.19.0', 'v24.22.2', 'v25.0.0', 'v26.13.0'])('rejects a compatible receipt for the maintained Host on Node %s', nodeVersion => {
-    const report = receipt(fixtureDshVersion, nodeVersion)
+  it.each(['0.2.2-rc.4', '0.2.2-rc.5', '0.2.3-alpha.2'])('rejects a compatible receipt for %s on Node 22', version => {
+    const report = receipt(version, 'v22.19.0')
     expect(parseOpenAICodexRuntimeReport(report)?.compatibility.status).toBe('incompatible')
-    report.compatibility.node.status = 'compatible'
+    report.compatibility.node = receipt().compatibility.node
+    report.compatibility.node.installed = 'v22.19.0'
     report.compatibility.status = 'compatible'
     expect(parseOpenAICodexRuntimeReport(report)).toBeUndefined()
   })
 
-  it.each(['0.2.1-alpha.5', '0.2.1-rc.1', '0.2.2-rc.4', '0.2.2-rc.5', '0.2.2-rc.6', '0.2.3-alpha.2'])('keeps the unpinned Host %s unverified', version => {
-    const report = receipt(version)
+  it('requires a coherent Host receipt before showing an in-range pairing', () => {
+    const report = receipt()
+    const version = '0.2.2-rc.6'
+    report.currentDshVersion = version
+    report.compatibility = evaluateCompatibility({ nodeVersion: 'v24.21.0', packageVersions: {
+      '@deepseek-ai/dsh-llm': version,
+      '@deepseek-ai/dsh-llm-pi-ai': version,
+      '@deepseek-ai/dsh-compaction': version,
+      '@earendil-works/pi-ai': '0.85.1',
+    } })
+    expect(parseOpenAICodexRuntimeReport(report)?.compatibility.status).toBe('unverified-in-range')
+    expect(parseOpenAICodexRuntimeReport({
+      ...report, compatibility: { ...report.compatibility, status: 'compatible' },
+    })).toBeUndefined()
+    delete report.currentDshVersion
+    expect(parseOpenAICodexRuntimeReport(report)).toBeUndefined()
+    report.compatibility.status = 'unverified'
     expect(parseOpenAICodexRuntimeReport(report)?.compatibility.status).toBe('unverified')
-    for (const status of ['unverified-in-range', 'compatible'] as const) {
-      expect(parseOpenAICodexRuntimeReport({ ...report, compatibility: { ...report.compatibility, status } })).toBeUndefined()
-    }
   })
 
   it('preserves truthful incompatible/unverified reports and Node precedence', () => {

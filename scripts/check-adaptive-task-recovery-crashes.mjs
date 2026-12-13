@@ -9,14 +9,11 @@ import { fileURLToPath } from 'node:url'
 import { build } from 'tsdown'
 import { runBoundedCommand } from './bounded-command.mjs'
 import { scrubCanaryEnvironment } from './canary-environment.mjs'
-import { recoveryFixtureBuild } from './adaptive-task-recovery-hosts.mjs'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-// Build once per matrix. The generated manifest's temporary path appears in
-// bundle comments, so a new build for each host would change the evidence.
+// Every host must execute the same crash worker bytes.
 export async function buildRecoveryWorker(root) {
   const out = join(root, 'crash-bundle')
   await build({ config: false, entry: { worker: join(ROOT, 'scripts/adaptive-task-recovery-crash-fixture.ts') }, outDir: out,
-    ...await recoveryFixtureBuild(root),
     platform: 'node', target: 'es2024', format: 'esm', dts: false, clean: true, report: false, logLevel: 'silent', deps: { neverBundle: true } })
   return readFile(join(out, 'worker.mjs'))
 }

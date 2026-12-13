@@ -48,13 +48,6 @@ jobs:
         run: node scripts/check-adaptive-task-delegation-ledger.mjs
       - name: Build
         run: pnpm run build
-      # Keep source, ledger and build coverage on Node 22. The selected alpha.4
-      # host requires Node 24.22.3 or a supported newer line for installation.
-      - name: Select the maintained Host runtime for the built package checks
-        if: matrix.node-version == '22.19.0'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24.22.3
       - name: Verify built capability CLI and child exit
         run: pnpm run check:capability-cli
       - name: Validate package contents

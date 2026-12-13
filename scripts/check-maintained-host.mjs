@@ -48,7 +48,7 @@ async function checkAuthFailures(llm, codex, home, catalog) {
       }))
     }
     const before = scenario === 'missing' ? undefined : await digest(filename)
-    const prepared = await llm.prepareCall({ provider, model: 'gpt-6.2-sol' })
+    const prepared = await llm.prepareCall({ provider, model: 'gpt-6.3-astra' })
     const events = []
     for await (const event of prepared.stream({ ...prepared.config, messages: [] })) events.push(event)
     assert.equal(events.filter(event => event.type === 'finish').length, 1)
@@ -77,7 +77,7 @@ assert.ok(hostDir, 'Pass the built Harness checkout directory')
 const host = resolve(hostDir, 'apps/cli/package.json')
 const pkg = JSON.parse(await readFile(join(pluginDir, 'package.json'), 'utf8'))
 const version = JSON.parse(await readFile(host, 'utf8')).version
-assert.equal(version, '0.2.3-alpha.4')
+assert.equal(version, '0.3.0-rc.1')
 assert.equal(pkg.name, 'dsh-codex-connect')
 const home = await mkdtemp(join(tmpdir(), 'codex-maintained-'))
 process.env.DSH_HOME = home
@@ -119,7 +119,7 @@ try {
     const registration = await ctx.plugin(codex, {})
     const provider = 'openai-codex'
     const catalog = await ctx.llm.listModels(provider)
-    for (const id of ['gpt-6.2-sol', 'gpt-6.2-astra']) assert.ok(catalog.some(model => model.id === id), id)
+    for (const id of ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra']) assert.ok(catalog.some(model => model.id === id), id)
     const resolved = []
     for (const { id } of catalog) {
       const model = await ctx.llm.resolveModelInfo(provider, id)

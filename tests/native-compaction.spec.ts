@@ -261,33 +261,6 @@ describe('native checkpoint payload callback composition', () => {
 })
 
 describe('native compaction request routing', () => {
-  const publishedDirective = 'You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.\n\nInclude:\n- Current progress'
-
-  it.each(['published', 'ordinary', 'persisted', 'partial', 'multi-block'])('checks the alpha.4 directive and its provenance (%s)', async kind => {
-    const ctx = await fixture()
-    const wires: Record<string, unknown>[] = []
-    vi.stubGlobal('fetch', vi.fn(async (_input: unknown, init?: RequestInit) => {
-      if (init === undefined) throw new Error('missing request init')
-      wires.push(requestJson(init))
-      return kind === 'published' ? nativeResponse() : ordinaryResponse()
-    }))
-    const text = kind === 'partial' ? 'You are performing a CONTEXT CHECKPOINT COMPACTION.' : publishedDirective
-    const content = [{ type: 'text' as const, text }]
-    if (kind === 'multi-block') content.push({ type: 'text', text: 'user text' })
-    const instruction = kind === 'persisted'
-      ? createUserMessage({ content, source: { kind: 'user' } })
-      : { role: 'user' as const, content }
-    await collect(ctx, {
-      ...(kind === 'ordinary' ? {} : { purpose: 'compaction' as const }),
-      messages: [createUserMessage({ content: [{ type: 'text', text: 'history' }], source: { kind: 'user' } }), instruction],
-      sessionId: 'published-session' as never,
-    })
-    expect(wires).toHaveLength(1)
-    const input = wires[0]!.input as unknown[]
-    if (kind === 'published') expect(input.at(-1)).toEqual({ type: 'compaction_trigger' })
-    else expect(input).not.toContainEqual({ type: 'compaction_trigger' })
-  })
-
   it.each(['gpt-6-sol', 'gpt-6-luna'].flatMap(selectedModel =>
     ['low', 'medium', 'high', 'xhigh', 'max'].map(effort => ({ selectedModel, effort }))))(
     'preserves $selectedModel $effort on the native compaction wire', async ({ selectedModel, effort }) => {
@@ -333,6 +306,28 @@ describe('native compaction request routing', () => {
     expect(content).toHaveLength(1)
     expect(content[0]).toMatchObject({ type: 'text' })
     expect(String((content[0] as { text: string }).text)).toContain('dsh-codex-connect-native-compaction-v1')
+  })
+
+  it.each([true, false])('uses the DSH 0.3 instruction only with typed compaction intent (%s)', async typed => {
+    const ctx = await fixture()
+    const wires: Record<string, unknown>[] = []
+    vi.stubGlobal('fetch', vi.fn(async (_input: unknown, init?: RequestInit) => {
+      if (init === undefined) throw new Error('missing request init')
+      wires.push(requestJson(init))
+      return typed ? nativeResponse() : ordinaryResponse('ordinary')
+    }))
+    const result = await collect(ctx, {
+      ...(typed ? { purpose: 'compaction' as const } : {}),
+      sessionId: 'dsh-03-compaction' as never,
+      messages: [
+        createUserMessage({ content: [{ type: 'text', text: 'Preserve this.' }], source: { kind: 'user' } }),
+        { role: 'user', content: [{ type: 'text', text: 'You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.' }] },
+      ],
+    })
+    expect(result.finish).toEqual({ kind: 'stop' })
+    expect(wires).toHaveLength(1)
+    const input = wires[0]?.input
+    expect(Array.isArray(input) && input.some(item => item.type === 'compaction_trigger')).toBe(typed)
   })
 
   it('falls back to the unchanged Harness summary request after native rejection', async () => {

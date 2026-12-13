@@ -1,8 +1,6 @@
 export type DshAdmissionStatus = 'verified' | 'unverified-in-range' | 'known-bad' | 'outside-range'
 
-export type DshAdmissionConfig = {
-  readonly exact: true
-} | {
+export interface DshAdmissionConfig {
   readonly minimum: string
   readonly before: string
   readonly denied: readonly string[]

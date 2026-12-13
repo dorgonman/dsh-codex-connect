@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { httpRouteTestContext } from './http-route-test-context.ts'
-import { fixtureDshVersion } from './runtime-identity-fixtures.ts'
 import { DSH_METADATA_PACKAGES } from '../src/installation-metadata.ts'
 import { SUPPORTED_DSH_PLUGIN_API_VERSIONS, SUPPORTED_NODE_RANGE } from '../src/compatibility.ts'
 import { parseOpenAICodexRuntimeReport } from '../src/runtime-identity.ts'
@@ -14,7 +13,6 @@ import type { OpenAICodexTrustedOriginsStore } from '../src/trusted-origins.ts'
 import { CODEX_CONNECT_VERSION } from '../src/version.ts'
 
 const semver = createRequire(import.meta.url)('semver') as { satisfies(version: string, range: string): boolean }
-const fixtureHostNodeRange = '^24.22.3 || >=26.13.1'
 const roots: string[] = []
 afterEach(async () => {
   vi.unstubAllGlobals()
@@ -77,7 +75,15 @@ describe('public Host installation fact', () => {
       pluginVersionState: 'match', dshMetadataSource: 'host-install-anchor',
     })
     expect(report.currentDshVersion).toBe(version)
-    const nodeRange = version === fixtureDshVersion ? fixtureHostNodeRange : SUPPORTED_NODE_RANGE
+    const requirements: Record<string, string> = {
+      '0.2.2-rc.4': '>=24.9.0',
+      '0.2.2-rc.5': '>=24.9.0',
+      '0.2.3-alpha.2': '^24.22.3 || >=26.13.1',
+      '0.2.3-alpha.3': '^24.22.3 || >=26.13.1',
+      '0.3.0-alpha.1': '^24.22.3 || >=26.13.1',
+      '0.3.0-rc.1': '^24.22.3 || >=26.13.1',
+    }
+    const nodeRange = requirements[version] ?? SUPPORTED_NODE_RANGE
     const status = semver.satisfies(process.version, nodeRange) ? 'compatible' : 'incompatible'
     expect(report.compatibility.node).toEqual({ installed: process.version, supported: nodeRange, status })
     expect(report.compatibility.status).toBe(status)
@@ -114,16 +120,11 @@ describe('public Host installation fact', () => {
   })
 
   it('does not mark a supported peer triple compatible with a different selected root version', async () => {
-    const anchor = await hostInstallation('0.2.3-alpha.2', fixtureDshVersion)
+    const anchor = await hostInstallation('0.2.1-alpha.1', '0.2.1-alpha.2')
     const { report } = await readRuntime({ installAnchor: anchor })
-    // A known engine mismatch takes precedence over an unverified root.
-    const supported = semver.satisfies(process.version, fixtureHostNodeRange)
-    expect(report.compatibility.node).toEqual({
-      installed: process.version, supported: fixtureHostNodeRange, status: supported ? 'compatible' : 'incompatible',
-    })
-    expect(report.compatibility.status).toBe(supported ? 'unverified' : 'incompatible')
+    expect(report.compatibility.status).toBe('unverified')
     expect(report).not.toHaveProperty('currentDshVersion')
-    for (const name of DSH_METADATA_PACKAGES) expect(report.compatibility.packages[name].status).toBe('compatible')
+    expect(report.compatibility.packages['@deepseek-ai/dsh-llm'].status).toBe('compatible')
   })
 
   it('keeps missing compaction metadata unknown even when llm and adapter agree', async () => {

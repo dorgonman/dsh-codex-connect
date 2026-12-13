@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative, isAbsolute } from 'node:path'
 import { createHash } from 'node:crypto'
 import { zstdDecompressSync } from 'node:zlib'
-import { ensureNativeToolExecution, installSessionServices } from './installed-host-context.mjs'
+import { ensureNativeToolExecution, ensureInstalledSessionData } from './installed-host-context.mjs'
 
 /** Packed plugin retirement/migration checks; synthetic account and HTTP only, no tool body. */
 export async function checkInstalledRetiredReserve(importHost, CodexConnect) {
-  const [{ Context }, { default: Llm, createUserMessage }, { SessionId },
+  const [{ Context }, { default: Llm, createUserMessage }, { default: Sessions, SessionId },
     { default: Projections }, { default: Prompt }, { default: Tools }, { default: Agents }, { default: Loop }] = await Promise.all([
     '@deepseek-ai/cordis', '@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-session',
     '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tools',
@@ -53,19 +53,16 @@ export async function checkInstalledRetiredReserve(importHost, CodexConnect) {
     const oldContents = JSON.stringify({ version: 1, identityKey: 'a'.repeat(64), ordinary: { provider: 'openai-codex', model: 'gpt-5.6-luna' } })
     await writeFile(oldFile, oldContents)
     await credentials.modify('openai-codex', async () => ({ type: 'oauth', access: 'e30.' + Buffer.from(JSON.stringify({ 'https://api.openai.com/auth': { chatgpt_account_id: 'fixture', chatgpt_user_id: 'fixture-user' } })).toString('base64url') + '.fixture', refresh: 'fixture', accountId: 'fixture', expires: Date.now() + 3600000 }))
-    await ctx.plugin(Llm)
-    await installSessionServices(ctx, importHost)
+    for (const plugin of [Llm, Sessions]) await ctx.plugin(plugin)
+    await ensureInstalledSessionData(ctx, importHost, Projections)
     for (const plugin of [Projections, Prompt, Tools, Agents]) await ctx.plugin(plugin)
     await ensureNativeToolExecution(ctx, importHost)
-    await ctx.plugin(Loop, { agents: [] })
+    await ctx.plugin(Loop)
     await ctx.plugin(CodexConnect, { enableReserveFallback: true })
     assert.equal(CodexConnect.resolveOpenAICodexSettings({ enableReserveFallback: true }).enableReserveFallback, false)
     assert.equal((await ctx.llm.listModels('openai-codex')).some(model => model.id === 'gpt-reserve'), false)
     await assert.rejects(ctx.llm.prepareCall({ provider: 'openai-codex', model: 'gpt-reserve' }), /Luna Reserve has been removed/)
-    const { agent: legacy } = await ctx.agents.create({
-      sessionId: SessionId('legacy-reserve-fixture'),
-      agentOptions: { provider: 'openai-codex', model: 'gpt-reserve' },
-    })
+    const legacy = await ctx.agentLoop.create(SessionId('legacy-reserve-fixture'), { provider: 'openai-codex', model: 'gpt-reserve' })
     const send = async agent => {
       agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Synthetic migration check; no tool use.' }] }))
       await agent.whenIdle()

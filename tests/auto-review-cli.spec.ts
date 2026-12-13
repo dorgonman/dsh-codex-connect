@@ -2,21 +2,20 @@ import { describe, expect, it, vi } from 'vitest'
 import { runAutoReviewProbeCommand } from '../src/auto-review-cli.ts'
 import type { AutoReviewProbeDependencies } from '../src/auto-review-cli.ts'
 import { evaluateCompatibility } from '../src/compatibility.ts'
-import { fixtureDshVersion, fixtureNodeVersion } from './runtime-identity-fixtures.ts'
 
 const secret = 'private-access'
 
 function fixture(): AutoReviewProbeDependencies {
   return {
     diagnose: async () => ({
-      package: 'dsh-codex-connect', version: '0.1.0-alpha.4.27', node: fixtureNodeVersion,
+      package: 'dsh-codex-connect', version: '0.1.0-alpha.4.27', node: 'v22.19.0',
       identity: { scope: 'standalone', loadedPluginVersion: '0.1.0-alpha.4.27', installedPluginVersion: '0.1.0-alpha.4.27', pluginVersionState: 'match', dshMetadataSource: 'plugin-installation' },
       credentialFile: { path: '/private/credential.json', state: 'owner-only', mode: '600' },
       capabilities: { modelProvider: true, search: false, imageTool: false, imageGeneration: false, changesHarnessDefaultModel: false, changesHarnessSearchRoute: false },
       providerConflict: false, hints: [],
-      compatibility: evaluateCompatibility({ nodeVersion: fixtureNodeVersion, packageVersions: {
-        '@deepseek-ai/dsh-llm': fixtureDshVersion, '@deepseek-ai/dsh-llm-pi-ai': fixtureDshVersion,
-        '@deepseek-ai/dsh-compaction': fixtureDshVersion, '@earendil-works/pi-ai': '0.85.1',
+      compatibility: evaluateCompatibility({ nodeVersion: 'v22.19.0', packageVersions: {
+        '@deepseek-ai/dsh-llm': '0.2.1-alpha.1', '@deepseek-ai/dsh-llm-pi-ai': '0.2.1-alpha.1',
+        '@deepseek-ai/dsh-compaction': '0.2.1-alpha.1', '@earendil-works/pi-ai': '0.85.1',
       } }),
     }),
     credentials: { read: async () => ({ type: 'oauth', access: secret, refresh: 'private-refresh', accountId: 'private-account', expires: 10_000 }) },

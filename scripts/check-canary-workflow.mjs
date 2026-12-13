@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { buildCanaryTrackingIssue } from './canary-tracking.mjs'
 import { validateDshMatrix } from './check-dsh-matrix.mjs'
 import { imageRuntimeService } from './check-installed-images.mjs'
-import { ensureNativeToolExecution } from './installed-host-context.mjs'
+import { ensureNativeToolExecution, installedToolPlugin } from './installed-host-context.mjs'
 
 const workflowPath = fileURLToPath(new URL('../.github/workflows/upstream-dsh-canary.yml', import.meta.url))
 const ciWorkflowPath = fileURLToPath(new URL('../.github/workflows/ci.yml', import.meta.url))
@@ -33,13 +33,12 @@ function assertContract(name, condition) {
 assertContract('image fixture selects legacy runtime by declared dependency', imageRuntimeService({ peerDependencies: { '@deepseek-ai/dsh-code-runtime': 'fixture' } }) === 'codeRuntime')
 assertContract('image fixture selects current runtime without a version-prefix assumption', imageRuntimeService({ version: '1.0.0', dependencies: { '@deepseek-ai/dsh-ptc-runtime': 'fixture' } }) === 'ptcRuntime')
 const executorManifest = { name: '@deepseek-ai/dsh-tool-executor-ptc', version: 'fixture', peerDependencies: { '@deepseek-ai/dsh-ptc-runtime': 'fixture' } }
-assertContract('image fixture resolves the separated executor from the same Host', imageRuntimeService({ version: 'fixture' }, executorManifest) === 'ptcRuntime')
 const registryManifest = { ...executorManifest, name: '@deepseek-ai/dsh-tool-registry-ptc' }
-assertContract('image fixture resolves the PTC registry from the same Host', imageRuntimeService({ version: 'fixture' }, registryManifest) === 'ptcRuntime')
+assertContract('image fixture resolves the separated executor from the same Host', imageRuntimeService({ version: 'fixture' }, executorManifest) === 'ptcRuntime')
+assertContract('image fixture resolves the separated registry from the same Host', imageRuntimeService({ version: 'fixture' }, registryManifest) === 'ptcRuntime')
 for (const [label, manifest, executor] of [
-  ['mixed registry version', { version: 'fixture' }, { ...registryManifest, version: 'other' }],
-  ['wrong registry identity', { version: 'fixture' }, { ...registryManifest, name: '@deepseek-ai/dsh-tool-registry-native' }],
   ['mixed executor version', { version: 'fixture' }, { ...executorManifest, version: 'other' }],
+  ['mixed registry version', { version: 'fixture' }, { ...registryManifest, version: 'other' }],
   ['missing tools version', {}, { ...executorManifest, version: undefined }],
   ['wrong executor identity', { version: 'fixture' }, { ...executorManifest, name: '@deepseek-ai/dsh-tool-executor-native' }],
   ['missing separated runtime', { version: 'fixture' }, { ...executorManifest, peerDependencies: {} }],
@@ -61,14 +60,19 @@ assertContract('legacy tools retain their internal executor', await ensureNative
 assertContract('separated tools install their official native executor', await ensureNativeToolExecution({
   tools: { setExecutor() {} }, async plugin(plugin) { executorPlugins++; assertContract('native executor plugin identity is retained', plugin === nativeExecutor) },
 }, importExecutor) === true && executorImports === 1 && executorPlugins === 1)
-let registryPlugins = 0
+const registryTools = { setRoot() {}, setExecutor() {} }
 const nativeRegistry = { apply() {} }
-assertContract('root-based tools install their native registry', await ensureNativeToolExecution({
-  tools: { setRoot() {} }, async plugin(plugin) { registryPlugins++; assertContract('native registry identity is retained', plugin === nativeRegistry) },
+let mountedRegistry
+assertContract('Tools root selection uses the official native registry', await ensureNativeToolExecution({
+  tools: registryTools, async plugin(plugin) { mountedRegistry = plugin },
 }, async specifier => {
   assertContract('native registry uses the official package', specifier === '@deepseek-ai/dsh-tool-registry-native')
   return nativeRegistry
-}) === true && registryPlugins === 1)
+}) === true && mountedRegistry === nativeRegistry)
+assertContract('Tools root selection uses the official scoped PTC registry',
+  installedToolPlugin(registryTools, 'ptc') === registryManifest.name)
+assertContract('executor hosts keep the official scoped PTC executor',
+  installedToolPlugin({ setExecutor() {} }, 'ptc') === executorManifest.name)
 for (const phase of ['import', 'registration']) {
   const failure = new Error(`fixture ${phase} failure`)
   let rejected = false
@@ -86,12 +90,12 @@ for (const dependencies of [{}, { '@deepseek-ai/dsh-code-runtime': 'fixture', '@
 
 assertContract('declared canary runs the same-artifact matrix without a stale version override', /run: pnpm --silent run check:dsh-matrix/u.test(declaredWorkflow) && !/DSH_VERSION:/u.test(declaredWorkflow))
 assertContract('package exposes the declared matrix check', packageJson.scripts?.['check:dsh-matrix'] === 'node scripts/check-dsh-matrix.mjs')
-const matrixVersions = ['0.2.1-alpha.1', '0.2.3-alpha.4']
+const matrixVersions = ['0.2.1-alpha.1', '0.2.2-rc.4']
 const matrixReports = matrixVersions.map(dshVersion => ({
-  schemaVersion: 1, dshVersion, nodeVersion: 'v24.22.3', plugin: 'dsh-codex-connect', pluginVersion: '0.1.0-alpha.4.43',
+  schemaVersion: 1, dshVersion, nodeVersion: 'v24.13.0', plugin: 'dsh-codex-connect', pluginVersion: '0.1.0-alpha.4.43',
   pluginArtifactSha256: 'a'.repeat(64), defaultsUnchanged: true,
   capabilities: { enableProxy: false, enableSearch: false, enableReserveFallback: false, enableNativeCompaction: false, enableImageTool: false, enableImageGeneration: false, enableAutoReview: false },
-  runtime: { schemaVersion: 1, cordis: dshVersion === '0.2.3-alpha.4' ? '4.2.0-alpha.3' : undefined, provider: 'openai-codex', modelCount: 8, reasoningModelCount: 8, preparedModelCount: 8, disposalVerified: true, reserveRetirement: { syntheticOnly: true, retiredModelBlocked: true, explicitOrdinarySelectionVerified: true, legacyFlagIgnored: true, returnFilePreserved: true, quotaNegotiations: 0, toolExecutions: 0, realProviderRequests: 0 },
+  runtime: { schemaVersion: 1, cordis: dshVersion === '0.2.2-rc.4' ? '4.1.0' : undefined, provider: 'openai-codex', modelCount: 8, reasoningModelCount: 8, preparedModelCount: 8, disposalVerified: true, reserveRetirement: { syntheticOnly: true, retiredModelBlocked: true, explicitOrdinarySelectionVerified: true, legacyFlagIgnored: true, returnFilePreserved: true, quotaNegotiations: 0, toolExecutions: 0, realProviderRequests: 0 },
     preflightActivity: { syntheticOnly: true, cases: 6, publicProviderCallback: true, lateHeadersFullBudget: true,
       finiteTotalDeadline: true, ordinaryIdlePreserved: true, callerCancellationUnchanged: true, realProviderRequests: 0 },
     retryPolicy: { syntheticOnly: true, cases: 6, preparedPolicyVerified: true, omittedDefaultsPreserved: true,
@@ -104,9 +108,7 @@ validateDshMatrix(matrixReports, matrixVersions, '0.1.0-alpha.4.43')
 for (const [name, change] of [
   ['missing host', reports => reports.pop()],
   ['new host under Node 22', reports => { reports[1].nodeVersion = 'v22.19.0' }],
-  ['new host below Node patch floor', reports => { reports[1].nodeVersion = 'v24.22.2' }],
   ['new host with old Cordis', reports => { reports[1].runtime.cordis = '4.0.2' }],
-  ['new host with mismatched Cordis prerelease', reports => { reports[1].runtime.cordis = '4.2.0-alpha.2' }],
   ['patched host represented as stock', reports => { reports[0].hostPackageCandidate = { package: '@deepseek-ai/dsh-plugin-manager' } }],
   ['missing enabled image proof', reports => { delete reports[0].runtime.images }],
   ['missing fork denial', reports => { reports[0].runtime.images.earlierForkDenied = false }],

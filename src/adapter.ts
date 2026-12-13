@@ -156,7 +156,7 @@ function requestProvider(
   }
 }
 
-/** Include the maintained alpha.4 fields absent from the compilation SDK. */
+/** Include the maintained Host fields absent from the compilation SDK. */
 export function createOpenAICodexProfile(
   provider: Provider,
   fastMode?: FastModeRegistry,

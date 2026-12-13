@@ -68,11 +68,13 @@ function isCompactCheckpointSourceValue(source: Message['source']): boolean {
 
 function isCompactionInstructionMessage(message: RequestMessage | undefined): boolean {
   if (message === undefined || message.role !== 'user' || 'id' in message) return false
-  if (message.content.length !== 1 || !isTextBlock(message.content[0])) return false
-  const { text } = message.content[0]
-  // The maintained fork and the published alpha.4 use different summarizer directives.
-  return text.startsWith('You are now acting as a compaction engine for this AI coding assistant.')
-    || text.startsWith('You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.\n')
+  return message.content.length === 1
+    && isTextBlock(message.content[0])
+    && (
+      message.content[0].text.startsWith('You are now acting as a compaction engine for this AI coding assistant.')
+      // DSH 0.3 introduced this exact Host-authored directive; typed purpose remains mandatory.
+      || message.content[0].text.startsWith('You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.')
+    )
 }
 
 function validateNativeItems(value: unknown): readonly unknown[] {

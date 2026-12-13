@@ -11,20 +11,7 @@ function assertVersion(value) {
 }
 
 /** Construct the requirements string and classify exact installed DSH versions. */
-export function createDshAdmission(verified, config) {
-  if (config.exact === true) {
-    for (const version of verified) assertVersion(version)
-    const range = verified.join(' || ')
-    if (range.length === 0 || range.length > 512) throw new Error('Invalid exact DSH admission range')
-    return {
-      range,
-      verifiedVersions: verified,
-      classify(version) {
-        return typeof version === 'string' && semver.satisfies(version, range) ? 'verified' : 'outside-range'
-      },
-    }
-  }
-  const { minimum, before, denied } = config
+export function createDshAdmission(verified, { minimum, before, denied }) {
   for (const value of [minimum, before, ...verified, ...denied]) assertVersion(value)
   if (!semver.lt(minimum, before)) throw new Error('DSH admission bounds must be ordered')
   const deniedVersions = [...new Set(denied)].sort(semver.compare)

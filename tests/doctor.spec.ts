@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { CODEX_CONNECT_VERSION } from '../src/version.ts'
-import { fixtureDshVersion, fixtureNodeVersion } from './runtime-identity-fixtures.ts'
 import { DSH_METADATA_PACKAGES } from '../src/installation-metadata.ts'
 import {
   assertNoOpenAICodexProviderConflict,
@@ -21,9 +20,9 @@ afterEach(async () => {
 describe('Codex Connect doctor', () => {
   it('reports defaults and a missing credential without starting OAuth', async () => {
     const report = await diagnoseOpenAICodex({ credentialPath: join(root!, 'missing.json'), compatibilityOptions: {
-      nodeVersion: fixtureNodeVersion, packageVersions: {
-        '@deepseek-ai/dsh-llm': fixtureDshVersion, '@deepseek-ai/dsh-llm-pi-ai': fixtureDshVersion,
-        '@deepseek-ai/dsh-compaction': fixtureDshVersion, '@earendil-works/pi-ai': '0.85.1',
+      nodeVersion: 'v24.21.0', packageVersions: {
+        '@deepseek-ai/dsh-llm': '0.2.1-alpha.1', '@deepseek-ai/dsh-llm-pi-ai': '0.2.1-alpha.1',
+        '@deepseek-ai/dsh-compaction': '0.2.1-alpha.1', '@earendil-works/pi-ai': '0.85.1',
       },
     } })
     expect(report.credentialFile.state).toBe('missing')

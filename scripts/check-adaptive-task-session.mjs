@@ -15,6 +15,7 @@ import { prepareTaskSession } from './prepare-adaptive-task-session.mjs'
 import { scrubCanaryEnvironment } from './canary-environment.mjs'
 import { prepareLegacyTaskPackage, replaceFixtureTaskPackage, publicationPauseJourney } from './adaptive-task-publication-session.mjs'
 
+const pausedHostVersion = dshPluginApi.versions.at(-1)
 const root = fileURLToPath(new URL('../', import.meta.url))
 const args = process.argv.slice(2)
 const phase2 = args.includes('--phase2')
@@ -23,8 +24,8 @@ const manifests = args.filter(arg => arg !== '--phase2' && arg !== '--current-ho
 assert.notEqual(phase2, currentHostPaused, 'Select --current-host-paused or --phase2')
 assert.ok(manifests.length <= 1 && !manifests.some(arg => arg.startsWith('--')))
 const f = manifests[0] ? JSON.parse(await readFile(resolve(manifests[0]), 'utf8'))
-  : await prepareTaskSession(root, currentHostPaused ? dshPluginApi.version : undefined)
-if (currentHostPaused) assert.equal(f.version, dshPluginApi.version)
+  : await prepareTaskSession(root, currentHostPaused ? pausedHostVersion : undefined)
+if (currentHostPaused) assert.equal(f.version, pausedHostVersion)
 assert.match(f.directory, /\/codex-task-session-[^/]+$/)
 for (const name of ['home', 'workspace', 'install', 'source']) assert.equal(f[name], join(f.directory, name))
 assert.equal(JSON.parse(await readFile(join(f.directory, 'fixture-owner.json'), 'utf8')).kind, 'codex-task-session-offline')
@@ -138,7 +139,7 @@ async function picker(kind, choice) {
 async function verifyPausedSession() {
   await page.locator('[data-composer-input][contenteditable="true"]').waitFor()
   assert.equal(await page.getByRole('button', { name: 'Model choice', exact: true }).count(), 0)
-  // The admitted alpha.4 Chat host has no verified saved-Task ownership.
+  // The current Chat host has no verified saved-Task ownership.
   // A read must fail closed and expose only the recovery diagnostic.
   const recovery = page.getByRole('button', { name: 'Existing task controls', exact: true })
   await recovery.waitFor()
