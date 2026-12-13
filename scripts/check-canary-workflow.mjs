@@ -74,12 +74,12 @@ for (const dependencies of [{}, { '@deepseek-ai/dsh-code-runtime': 'fixture', '@
 
 assertContract('declared canary runs the same-artifact matrix without a stale version override', /run: pnpm --silent run check:dsh-matrix/u.test(declaredWorkflow) && !/DSH_VERSION:/u.test(declaredWorkflow))
 assertContract('package exposes the declared matrix check', packageJson.scripts?.['check:dsh-matrix'] === 'node scripts/check-dsh-matrix.mjs')
-const matrixVersions = ['0.2.1-alpha.1', '0.2.2-rc.4']
+const matrixVersions = ['0.2.1-alpha.1', '0.2.3-alpha.4']
 const matrixReports = matrixVersions.map(dshVersion => ({
-  schemaVersion: 1, dshVersion, nodeVersion: 'v24.13.0', plugin: 'dsh-codex-connect', pluginVersion: '0.1.0-alpha.4.43',
+  schemaVersion: 1, dshVersion, nodeVersion: 'v24.22.3', plugin: 'dsh-codex-connect', pluginVersion: '0.1.0-alpha.4.43',
   pluginArtifactSha256: 'a'.repeat(64), defaultsUnchanged: true,
   capabilities: { enableProxy: false, enableSearch: false, enableReserveFallback: false, enableNativeCompaction: false, enableImageTool: false, enableImageGeneration: false, enableAutoReview: false },
-  runtime: { schemaVersion: 1, cordis: dshVersion === '0.2.2-rc.4' ? '4.1.0' : undefined, provider: 'openai-codex', modelCount: 8, reasoningModelCount: 8, preparedModelCount: 8, disposalVerified: true, reserveRetirement: { syntheticOnly: true, retiredModelBlocked: true, explicitOrdinarySelectionVerified: true, legacyFlagIgnored: true, returnFilePreserved: true, quotaNegotiations: 0, toolExecutions: 0, realProviderRequests: 0 },
+  runtime: { schemaVersion: 1, cordis: dshVersion === '0.2.3-alpha.4' ? '4.2.0-alpha.3' : undefined, provider: 'openai-codex', modelCount: 8, reasoningModelCount: 8, preparedModelCount: 8, disposalVerified: true, reserveRetirement: { syntheticOnly: true, retiredModelBlocked: true, explicitOrdinarySelectionVerified: true, legacyFlagIgnored: true, returnFilePreserved: true, quotaNegotiations: 0, toolExecutions: 0, realProviderRequests: 0 },
     preflightActivity: { syntheticOnly: true, cases: 6, publicProviderCallback: true, lateHeadersFullBudget: true,
       finiteTotalDeadline: true, ordinaryIdlePreserved: true, callerCancellationUnchanged: true, realProviderRequests: 0 },
     retryPolicy: { syntheticOnly: true, cases: 6, preparedPolicyVerified: true, omittedDefaultsPreserved: true,
@@ -92,7 +92,9 @@ validateDshMatrix(matrixReports, matrixVersions, '0.1.0-alpha.4.43')
 for (const [name, change] of [
   ['missing host', reports => reports.pop()],
   ['new host under Node 22', reports => { reports[1].nodeVersion = 'v22.19.0' }],
+  ['new host below Node patch floor', reports => { reports[1].nodeVersion = 'v24.22.2' }],
   ['new host with old Cordis', reports => { reports[1].runtime.cordis = '4.0.2' }],
+  ['new host with mismatched Cordis prerelease', reports => { reports[1].runtime.cordis = '4.2.0-alpha.2' }],
   ['patched host represented as stock', reports => { reports[0].hostPackageCandidate = { package: '@deepseek-ai/dsh-plugin-manager' } }],
   ['missing enabled image proof', reports => { delete reports[0].runtime.images }],
   ['missing fork denial', reports => { reports[0].runtime.images.earlierForkDenied = false }],

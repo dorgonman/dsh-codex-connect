@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 import { resolveCommandInvocation, runBoundedCommand } from './bounded-command.mjs'
-import { dshAdmission } from '../src/dsh-admission.mjs'
+import { dshAdmission, dshPluginApi } from '../src/dsh-admission.mjs'
 
 import {
   classifyCandidateVersion,
@@ -248,11 +248,12 @@ assertContract('declared installation checks still reject unverified versions', 
 const declaredDoctor = structuredClone(candidateDoctor)
 declaredDoctor.compatibility.status = 'compatible'
 for (const [name, entry] of Object.entries(declaredDoctor.compatibility.packages)) {
-  entry.installed = name === '@earendil-works/pi-ai' ? '0.85.1' : '0.2.1-alpha.1'
+  entry.installed = name === '@earendil-works/pi-ai' ? '0.85.1' : dshPluginApi.version
   entry.status = 'compatible'
 }
 assertContract('declared compatible diagnostics still pass', doctorOutcome(declaredDoctor, {}, 0) === 'continue-runtime')
-assertContract('compatible JSON cannot explain a nonzero doctor exit', doctorOutcome(declaredDoctor, { allowUndeclaredCanaryVersion: true, dshVersion: '0.2.1-alpha.1' }) === 1)
+assertContract('compatible diagnostics must match the requested host', doctorOutcome(declaredDoctor, { dshVersion: '0.2.1-alpha.1' }, 0) === 1)
+assertContract('compatible JSON cannot explain a nonzero doctor exit', doctorOutcome(declaredDoctor, { allowUndeclaredCanaryVersion: true, dshVersion: dshPluginApi.version }) === 1)
 assertContract('zero exit does not exempt an unverified report from declared validation', doctorOutcome(candidateDoctor, {}, 0) === 1)
 assertContract('malformed candidate JSON remains a compatibility failure', doctorOutcome(null) === 1)
 for (const [name, mutate] of [
@@ -305,7 +306,7 @@ assertContract('issue 211: missing declared peer is not masked by an empty JSON 
   && missingPeerError.message.includes('@deepseek-ai/schemastery'))
 assertContract('issue 211: declared-host doctor reports only the missing declared peer', (() => {
   try {
-    validateDoctorResult({ status: 1, stdout: '', stderr: missingPeerStderr }, '/fixture-home', '/fixture-repo', { dshVersion: '0.2.1-alpha.1' })
+    validateDoctorResult({ status: 1, stdout: '', stderr: missingPeerStderr }, '/fixture-home', '/fixture-repo', { dshVersion: dshPluginApi.version })
     return false
   } catch (error) {
     return error instanceof CompatibilityCheckError && error.message.includes('package=@deepseek-ai/schemastery')
