@@ -14,6 +14,7 @@ import type { OpenAICodexTrustedOriginsStore } from '../src/trusted-origins.ts'
 import { CODEX_CONNECT_VERSION } from '../src/version.ts'
 
 const semver = createRequire(import.meta.url)('semver') as { satisfies(version: string, range: string): boolean }
+const fixtureHostNodeRange = '^24.22.3 || >=26.13.1'
 const roots: string[] = []
 afterEach(async () => {
   vi.unstubAllGlobals()
@@ -76,10 +77,7 @@ describe('public Host installation fact', () => {
       pluginVersionState: 'match', dshMetadataSource: 'host-install-anchor',
     })
     expect(report.currentDshVersion).toBe(version)
-    const requirements: Record<string, string> = {
-      [fixtureDshVersion]: '^24.22.3 || >=26.13.1',
-    }
-    const nodeRange = requirements[version] ?? SUPPORTED_NODE_RANGE
+    const nodeRange = version === fixtureDshVersion ? fixtureHostNodeRange : SUPPORTED_NODE_RANGE
     const status = semver.satisfies(process.version, nodeRange) ? 'compatible' : 'incompatible'
     expect(report.compatibility.node).toEqual({ installed: process.version, supported: nodeRange, status })
     expect(report.compatibility.status).toBe(status)
@@ -118,9 +116,14 @@ describe('public Host installation fact', () => {
   it('does not mark a supported peer triple compatible with a different selected root version', async () => {
     const anchor = await hostInstallation('0.2.3-alpha.2', fixtureDshVersion)
     const { report } = await readRuntime({ installAnchor: anchor })
-    expect(report.compatibility.status).toBe('unverified')
+    // A known engine mismatch takes precedence over an unverified root.
+    const supported = semver.satisfies(process.version, fixtureHostNodeRange)
+    expect(report.compatibility.node).toEqual({
+      installed: process.version, supported: fixtureHostNodeRange, status: supported ? 'compatible' : 'incompatible',
+    })
+    expect(report.compatibility.status).toBe(supported ? 'unverified' : 'incompatible')
     expect(report).not.toHaveProperty('currentDshVersion')
-    expect(report.compatibility.packages['@deepseek-ai/dsh-llm'].status).toBe('compatible')
+    for (const name of DSH_METADATA_PACKAGES) expect(report.compatibility.packages[name].status).toBe('compatible')
   })
 
   it('keeps missing compaction metadata unknown even when llm and adapter agree', async () => {
