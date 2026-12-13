@@ -9,12 +9,14 @@ import { fileURLToPath } from 'node:url'
 import { build } from 'tsdown'
 import { runBoundedCommand } from './bounded-command.mjs'
 import { scrubCanaryEnvironment } from './canary-environment.mjs'
+import { recoveryFixtureBuild } from './adaptive-task-recovery-hosts.mjs'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export async function checkRecoveryCrashes(host) {
   const root = await mkdtemp(join(tmpdir(), 'alpha3-recovery-boundaries-')), reports = []
   try {
     const out = join(root, 'bundle')
     await build({ config: false, entry: { worker: join(ROOT, 'scripts/adaptive-task-recovery-crash-fixture.ts') }, outDir: out,
+      ...await recoveryFixtureBuild(root),
       platform: 'node', target: 'es2024', format: 'esm', dts: false, clean: true, report: false, logLevel: 'silent', deps: { neverBundle: true } })
     const source = join(out, 'worker.mjs'), bundleSha256 = createHash('sha256').update(await readFile(source)).digest('hex')
     const worker = join(host, 'tests', 'recovery-worker.mjs'); await copyFile(source, worker)

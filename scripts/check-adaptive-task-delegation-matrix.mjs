@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 import { isSubagentRecoveryHost, isRecoveryHost, recoveryRuntimePackages, assertRecoveryCrashes } from './adaptive-task-recovery-contract.mjs'
 import { checkRecoveryCrashes } from './check-adaptive-task-recovery-crashes.mjs'
-import { verifiedTaskHostVersions } from '../src/adaptive-task-host-versions.mjs'
-import { dshHostNodeRange, dshHostSupportsNode } from '../src/dsh-admission.mjs'
+import { recoveryFixtureBuild, recoveryFixtureVersions } from './adaptive-task-recovery-hosts.mjs'
 /** Exact-host Phase 2 synthetic matrix. This is separate from the Phase 1 matrix. */
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -26,7 +25,6 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 // Phase 2 now validates saved-Task recovery only.  Orchestration fixtures are
 // intentionally excluded: start/resume, provider wrapping, scope ownership and
 // child creation are no longer supported product behavior.
-const entries = []
 const PHASE2_RUNTIME_PACKAGES = TASK_RUNTIME_PACKAGES
 
 async function main() {
@@ -35,16 +33,13 @@ async function main() {
   const reportPath = argv[1] === undefined ? undefined : resolve(ROOT, argv[1])
   if (reportPath) assert.ok(reportPath.startsWith(join(ROOT, 'docs', 'experiments') + '/') && reportPath.endsWith('.json'))
   const pkg = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8'))
-  const versions = verifiedTaskHostVersions.filter(version => {
-    if (dshHostSupportsNode(version, process.version)) return true
-    console.error(`Skipping DSH ${version} on Node ${process.version} (requires Node ${dshHostNodeRange(version)})`)
-    return false
-  })
+  const versions = recoveryFixtureVersions(process.version)
   const require = createRequire(join(ROOT, 'package.json')); const vitest = dirname(require.resolve('vitest/package.json'))
   const root = await mkdtemp(join(tmpdir(), 'dsh-task-delegation-matrix-')); const reports = []
   const registry = cachedTaskRegistry(join(ROOT, 'node_modules/.cache/task-matrix/manifests'))
   try {
     const bundle = join(root, 'bundle'); await build({ config: false,
+      ...await recoveryFixtureBuild(root),
       entry: Object.fromEntries([['adaptive-task-recovery.fixture', join(ROOT, 'tests/adaptive-task-recovery.fixture.ts')], ['adaptive-task-rc2.fixture', join(ROOT, 'tests/adaptive-task-rc2.fixture.ts')]]), outDir: bundle,
       platform: 'node', target: 'es2024', format: 'esm', dts: false, clean: true, report: false, logLevel: 'silent', deps: { neverBundle: true },
       define: { __CODEX_CONNECT_VERSION__: JSON.stringify(pkg.version) } })
