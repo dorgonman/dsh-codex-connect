@@ -1,4 +1,7 @@
-import { beforeEach, expect, it, vi } from 'vitest'
+import { basename, dirname } from 'node:path'
+import { beforeEach, expect, it, onTestFinished, vi } from 'vitest'
+import { createDshAdmission, dshAdmission } from '../src/dsh-admission.mjs'
+import { fixtureDshVersion } from './runtime-identity-fixtures.ts'
 const { read } = vi.hoisted(() => ({ read: vi.fn() }))
 vi.mock('node:fs', async original => ({ ...await original<typeof import('node:fs')>(), readFileSync: read }))
 import { assertVerifiedTaskHostOwnership, taskHostRecoveryOnly, taskHostUsesSubagentOwnership } from '../src/adaptive-task-host-policy.ts'
@@ -6,7 +9,7 @@ let versions: Record<string, string | undefined>
 beforeEach(() => {
   versions = { 'dsh-agent': '0.2.1-alpha.1', 'dsh-agent-loop': '0.2.1-alpha.1', 'dsh-tools': '0.2.1-alpha.1' }
   read.mockReset().mockImplementation((filename: string) => {
-    const name = filename.split('/').at(-2)!
+    const name = basename(dirname(filename))
     if (versions[name] === undefined) throw new Error('metadata missing')
     return JSON.stringify({ name: '@deepseek-ai/' + name, version: versions[name] })
   })
@@ -56,7 +59,25 @@ it('keeps exact rc2 recovery-only and rejects every partial binding', () => {
   }
 })
 
+const historicalRecoveryHosts = ['0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5']
+
+// Exercise the historical subagent contract with its own exact, test-local admission list.
+function useHistoricalAdmission() {
+  const historical = createDshAdmission(historicalRecoveryHosts, { exact: true })
+  const classify = vi.spyOn(dshAdmission, 'classify').mockImplementation(historical.classify)
+  onTestFinished(() => { classify.mockRestore() })
+}
+
+it.each(historicalRecoveryHosts)('does not grant %s ownership through the maintained manifest', version => {
+  for (const key of [...Object.keys(versions), 'dsh-subagent']) versions[key] = version
+  expect(dshAdmission.classify(version)).toBe('outside-range')
+  expect(taskHostRecoveryOnly()).toBe(true)
+  expect(taskHostUsesSubagentOwnership()).toBe(false)
+  expect(() => assertVerifiedTaskHostOwnership()).toThrow('TASK_HOST_OWNERSHIP_UNVERIFIED')
+})
+
 it('requires exact subagent metadata for replacement ownership, never just the core version', () => {
+  useHistoricalAdmission()
   for (const name of Object.keys(versions)) versions[name] = '0.2.2-rc.2'
   versions['dsh-subagent'] = '0.2.2-rc.2'
   expect(taskHostUsesSubagentOwnership()).toBe(true)
@@ -66,10 +87,11 @@ it('requires exact subagent metadata for replacement ownership, never just the c
   }
 })
 it.each(['0.2.2-rc.2', '0.2.2-rc.3'])('rejects a foreign %s subagent manifest and keeps legacy Host ownership unchanged', version => {
+  useHistoricalAdmission()
   for (const name of Object.keys(versions)) versions[name] = version
   versions['dsh-subagent'] = version
   read.mockImplementation((filename: string) => {
-    const name = filename.split('/').at(-2)!
+    const name = basename(dirname(filename))
     return JSON.stringify({ name: name === 'dsh-subagent' ? 'foreign' : '@deepseek-ai/' + name, version: versions[name] })
   })
   expect(() => taskHostUsesSubagentOwnership()).toThrow('TASK_HOST_VERSION_MISMATCH')
@@ -78,21 +100,25 @@ it.each(['0.2.2-rc.2', '0.2.2-rc.3'])('rejects a foreign %s subagent manifest an
 })
 
 
-it.each(['0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5'])('admits exact %s ownership for recovery and keeps automation closed', version => {
+it.each(['0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5'])('admits exact historical %s ownership for recovery and keeps automation closed', version => {
+  useHistoricalAdmission()
   for (const name of Object.keys(versions)) versions[name] = version
   versions['dsh-subagent'] = version
   expect(taskHostRecoveryOnly()).toBe(true)
   expect(taskHostUsesSubagentOwnership()).toBe(true)
 })
 it.each(['dsh-agent', 'dsh-agent-loop', 'dsh-tools', 'dsh-subagent'])('rejects mixed or missing rc3 %s authority', name => {
+  useHistoricalAdmission()
   for (const key of [...Object.keys(versions), 'dsh-subagent']) versions[key] = '0.2.2-rc.3'
   for (const replacement of [undefined, '0.2.2-rc.2', '0.2.2-rc.4']) {
     versions[name] = replacement
     expect(() => taskHostUsesSubagentOwnership()).toThrow('TASK_HOST_VERSION_MISMATCH')
   }
 })
-it('keeps Task ownership unavailable after general DSH 0.2.3-alpha.2 admission', () => {
-  for (const key of [...Object.keys(versions), 'dsh-subagent']) versions[key] = '0.2.3-alpha.2'
+it.each(['0.2.3-alpha.2', fixtureDshVersion])('keeps Task ownership unavailable on DSH %s', version => {
+  for (const key of [...Object.keys(versions), 'dsh-subagent']) versions[key] = version
+  expect(dshAdmission.classify(version)).toBe(version === fixtureDshVersion ? 'verified' : 'outside-range')
+  expect(taskHostRecoveryOnly()).toBe(false)
   expect(taskHostUsesSubagentOwnership()).toBe(false)
   expect(() => assertVerifiedTaskHostOwnership()).toThrow('TASK_HOST_OWNERSHIP_UNVERIFIED')
 })

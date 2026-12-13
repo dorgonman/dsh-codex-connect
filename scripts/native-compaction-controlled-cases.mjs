@@ -1,9 +1,10 @@
 /** Explicit controlled cases for the durable probe; fixtures never receive an expected answer. */
 import { randomBytes } from 'node:crypto'
-import { mkdir, lstat, open } from 'node:fs/promises'
+import { mkdir, open } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { describeRecallPayload } from './native-compaction-recall-diagnostics.mjs'
+import { privateProbeDirectory } from './native-compaction-private-directory.mjs'
 
 export const CASE_NAMES = Object.freeze(['oversized-user', 'retained-user', 'assistant-origin'])
 export const CONTROLLED_FAULTS = Object.freeze(['missing-native-target', 'plaintext-leak', 'retained-user-lost', 'checkpoint-altered', 'checkpoint-missing', 'case-only', 'wrapped', 'wrong', 'empty'])
@@ -55,9 +56,8 @@ export function stagesForCase(caseName) {
 /** A durable one-shot claim survives temporary-session cleanup. A run id cannot be reused across cases. */
 export async function claimControlledRun(directory, runId, caseName) {
   if (!/^[a-z0-9][a-z0-9_-]{0,63}$/u.test(runId) || !CASE_NAMES.includes(caseName)) fail('INVALID_MODE')
-  await mkdir(directory, { mode: 0o700, recursive: true })
-  const info = await lstat(directory)
-  if (!info.isDirectory() || info.isSymbolicLink() || (info.mode & 0o077) !== 0 || info.uid !== process.getuid()) fail('RUN_LEDGER_UNSAFE')
+  const created = await mkdir(directory, { mode: 0o700, recursive: true })
+  if (!await privateProbeDirectory(directory, created !== undefined)) fail('RUN_LEDGER_UNSAFE')
   let handle
   try { handle = await open(join(directory, `${runId}.json`), 'wx', 0o600) }
   catch (error) { if (error.code === 'EEXIST') fail('RUN_ALREADY_CLAIMED_NO_RETRY'); throw error }
