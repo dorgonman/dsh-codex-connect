@@ -47,13 +47,14 @@ it('accepts one declared exact host when the current compatibility matrix has on
   report.reports = report.reports.slice(0, 1)
   expect(assertDelegationMatrix(report, versions.slice(0, 1), digest)).toBe(report)
 })
-it.each(['missing-package', 'mixed-runtime', 'node', 'network', 'digest', 'case', 'pid', 'profile'])('rejects incomplete or mismatched %s evidence', kind => {
+it.each(['missing-package', 'mixed-runtime', 'node', 'network', 'digest', 'worker-digest', 'case', 'pid', 'profile'])('rejects incomplete or mismatched %s evidence', kind => {
   const report = matrix(), host = report.reports[1]
   if (kind === 'missing-package') delete host.runtimePackages[PHASE2_RUNTIME_PACKAGES[0]]
   if (kind === 'mixed-runtime') host.runtimePackages[PHASE2_RUNTIME_PACKAGES[0]] = 'unrelated'
   if (kind === 'node') host.node = 'v22.19.0'
   if (kind === 'network') host.externalNetworkAttempts = 1
   if (kind === 'digest') host.bundleDigest = 'b'.repeat(64)
+  if (kind === 'worker-digest') host.crashes.bundleSha256 = 'b'.repeat(64)
   if (kind === 'case') host.cases = host.cases.slice(1)
   if (kind === 'pid') host.pid = report.reports[0].pid
   if (kind === 'profile') host.profile = 'recovery-disabled'
