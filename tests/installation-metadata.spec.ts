@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { detectCompatibility } from '../src/compatibility.ts'
+import { fixtureDshVersion, fixtureNodeVersion } from './runtime-identity-fixtures.ts'
 import {
   DSH_METADATA_PACKAGES,
   readDshInstallationMetadata,
@@ -29,7 +30,7 @@ async function manifest(path: string, name: string, version: unknown): Promise<v
   await writeFile(path, JSON.stringify({ name, version, exports: { import: './must-not-be-loaded.js' } }))
 }
 
-async function peers(modules: string, version = '0.2.1-alpha.1'): Promise<void> {
+async function peers(modules: string, version = fixtureDshVersion): Promise<void> {
   for (const name of DSH_METADATA_PACKAGES) await manifest(join(modules, name, 'package.json'), name, version)
 }
 
@@ -61,7 +62,7 @@ describe('bounded installation metadata', () => {
     await manifest(plugin, 'dsh-codex-connect', '0.2.0-alpha.4')
     await peers(modules)
     await manifest(join(dirname(plugin), 'node_modules', '@earendil-works/pi-ai', 'package.json'), '@earendil-works/pi-ai', '0.85.1')
-    expect((await detectCompatibility({ nodeVersion: 'v24.21.0', pluginManifestPath: plugin })).status).toBe('compatible')
+    expect((await detectCompatibility({ nodeVersion: fixtureNodeVersion, pluginManifestPath: plugin })).status).toBe('compatible')
     await manifest(join(dirname(plugin), 'node_modules', '@deepseek-ai/dsh-llm', 'package.json'), '@deepseek-ai/dsh-llm', '0.2.1-alpha.1')
     expect(await readPluginDependencyVersion('@deepseek-ai/dsh-llm', plugin)).toBe('0.2.1-alpha.1')
     await manifest(join(dirname(plugin), 'node_modules', '@deepseek-ai/dsh-llm', 'package.json'), 'wrong-package', '0.2.1-alpha.1')
@@ -74,7 +75,7 @@ describe('bounded installation metadata', () => {
     const plugin = join(peerModules, 'dsh-codex-connect', 'package.json')
     await manifest(plugin, 'dsh-codex-connect', '0.2.0-alpha.4')
     for (const name of [...DSH_METADATA_PACKAGES, '@earendil-works/pi-ai']) {
-      const version = name === '@earendil-works/pi-ai' ? '0.85.1' : '0.2.1-alpha.1'
+      const version = name === '@earendil-works/pi-ai' ? '0.85.1' : fixtureDshVersion
       const directory = join(root, 'node_modules', '.pnpm', `${name.replace('/', '+')}@${version}`, 'node_modules', name)
       await manifest(join(directory, 'package.json'), name, version)
       const link = join(peerModules, name)
@@ -84,9 +85,9 @@ describe('bounded installation metadata', () => {
     await peers(join(root, 'node_modules'), '0.1.1-rc.2')
     const logicalPlugin = join(root, 'node_modules', 'dsh-codex-connect')
     await symlink(dirname(plugin), logicalPlugin, process.platform === 'win32' ? 'junction' : 'dir')
-    const report = await detectCompatibility({ nodeVersion: 'v24.21.0', pluginManifestPath: join(logicalPlugin, 'package.json') })
+    const report = await detectCompatibility({ nodeVersion: fixtureNodeVersion, pluginManifestPath: join(logicalPlugin, 'package.json') })
     expect(report.status).toBe('compatible')
-    expect(report.packages['@deepseek-ai/dsh-llm'].installed).toBe('0.2.1-alpha.1')
+    expect(report.packages['@deepseek-ai/dsh-llm'].installed).toBe(fixtureDshVersion)
   })
 
   it('requires exact package names and valid versions, never arbitrary paths or text', async () => {
@@ -107,9 +108,9 @@ describe('bounded installation metadata', () => {
     const root = await fixture()
     const modules = join(root, 'host', 'node_modules')
     const anchor = join(modules, '@deepseek-ai', 'dsh', 'package.json')
-    await manifest(anchor, '@deepseek-ai/dsh', '0.2.1-alpha.1')
+    await manifest(anchor, '@deepseek-ai/dsh', fixtureDshVersion)
     await peers(modules)
-    expect(await readDshInstallationMetadata(anchor)).toMatchObject({ version: '0.2.1-alpha.1', currentDshVersion: '0.2.1-alpha.1' })
+    expect(await readDshInstallationMetadata(anchor)).toMatchObject({ version: fixtureDshVersion, currentDshVersion: fixtureDshVersion })
     await manifest(join(modules, '@deepseek-ai/dsh-compaction', 'package.json'), '@deepseek-ai/dsh-compaction', '0.2.1-alpha.2')
     expect(await readDshInstallationMetadata(anchor)).not.toHaveProperty('currentDshVersion')
     const removedPeer = join(modules, '@deepseek-ai/dsh-compaction', 'package.json')
@@ -136,10 +137,10 @@ describe('bounded installation metadata', () => {
     expect(unknown.status).toBe('unknown')
     expect(unknown.packages['@deepseek-ai/dsh-llm'].installed).toBeNull()
     expect(unknown.packages['@earendil-works/pi-ai'].installed).toBe('0.85.1')
-    await manifest(anchor, '@deepseek-ai/dsh', '0.2.1-alpha.1')
+    await manifest(anchor, '@deepseek-ai/dsh', fixtureDshVersion)
     await peers(modules)
     await manifest(join(modules, '@earendil-works/pi-ai', 'package.json'), '@earendil-works/pi-ai', '0.87.1')
-    const selected = await detectCompatibility({ installAnchor: anchor, pluginManifestPath: plugin, nodeVersion: 'v24.21.0' })
+    const selected = await detectCompatibility({ installAnchor: anchor, pluginManifestPath: plugin, nodeVersion: fixtureNodeVersion })
     expect(selected.status).toBe('compatible')
     expect(selected.packages['@earendil-works/pi-ai'].installed).toBe('0.85.1')
   })

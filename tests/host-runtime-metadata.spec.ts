@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { httpRouteTestContext } from './http-route-test-context.ts'
+import { fixtureDshVersion } from './runtime-identity-fixtures.ts'
 import { DSH_METADATA_PACKAGES } from '../src/installation-metadata.ts'
 import { SUPPORTED_DSH_PLUGIN_API_VERSIONS, SUPPORTED_NODE_RANGE } from '../src/compatibility.ts'
 import { parseOpenAICodexRuntimeReport } from '../src/runtime-identity.ts'
@@ -76,9 +77,7 @@ describe('public Host installation fact', () => {
     })
     expect(report.currentDshVersion).toBe(version)
     const requirements: Record<string, string> = {
-      '0.2.2-rc.4': '>=24.9.0',
-      '0.2.2-rc.5': '>=24.9.0',
-      '0.2.3-alpha.2': '^24.22.3 || >=26.13.1',
+      [fixtureDshVersion]: '^24.22.3 || >=26.13.1',
     }
     const nodeRange = requirements[version] ?? SUPPORTED_NODE_RANGE
     const status = semver.satisfies(process.version, nodeRange) ? 'compatible' : 'incompatible'
@@ -117,7 +116,7 @@ describe('public Host installation fact', () => {
   })
 
   it('does not mark a supported peer triple compatible with a different selected root version', async () => {
-    const anchor = await hostInstallation('0.2.1-alpha.1', '0.2.1-alpha.2')
+    const anchor = await hostInstallation('0.2.3-alpha.2', fixtureDshVersion)
     const { report } = await readRuntime({ installAnchor: anchor })
     expect(report.compatibility.status).toBe('unverified')
     expect(report).not.toHaveProperty('currentDshVersion')
