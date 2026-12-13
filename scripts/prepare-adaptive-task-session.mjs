@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
+import semver from 'semver'
 import { resolveExactDshOverrides, exactDshFixtureManifest } from './exact-dsh-fixture.mjs'
 import { scrubCanaryEnvironment } from './canary-environment.mjs'
 import { cachedTaskRegistry } from './task-fixture-registry.mjs'
@@ -36,11 +37,18 @@ export async function prepareTaskSession(repo, version = '0.1.2-rc.1') {
   const metadata = exactDshFixtureManifest(resolution), vendorPackages = {}
   // Reproduce this published host's Cordis baseline, not a later vendor release.
   // A fresh latest-compatible closure can fail before the plugin/page boots.
-  for (const [name, range] of Object.entries((await registry('@deepseek-ai/dsh', version)).dependencies)) {
+  const host = await registry('@deepseek-ai/dsh', version)
+  // The stock Web boot module also owns the Cordis group peer. Leaving it
+  // floating can select a stable plugin for a prerelease Cordis runtime.
+  const bootPeers = metadata.dependencies['@deepseek-ai/dsh-app-boot']
+    ? (await registry('@deepseek-ai/dsh-app-boot', version)).peerDependencies : {}
+  for (const [name, range] of Object.entries({ ...bootPeers, ...host.dependencies })) {
     if (!name.startsWith('@deepseek-ai/cordis')) continue
-    assert.match(range, /^[~^]\d+\.\d+\.\d+$/)
-    vendorPackages[name] = range.slice(1)
-    metadata.dependencies[name] = range.slice(1); metadata.overrides[name] = range.slice(1)
+    assert.match(range, /^[~^]/)
+    const pin = range.slice(1)
+    assert.equal(semver.valid(pin), pin, `Expected a single Cordis baseline for ${name}`)
+    vendorPackages[name] = pin
+    metadata.dependencies[name] = pin; metadata.overrides[name] = pin
   }
   await writeFile(join(install, 'package.json'), JSON.stringify(metadata))
   execFileSync(command, [...prefix, 'install', '--prefix', install, '--ignore-scripts', '--prefer-offline', '--no-audit', '--no-fund', '--package-lock=false'], {

@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { connect } from 'node:net'
 import { chromium } from 'playwright'
+import { dshPluginApi } from '../src/dsh-admission.mjs'
 import { prepareTaskSession } from './prepare-adaptive-task-session.mjs'
 import { scrubCanaryEnvironment } from './canary-environment.mjs'
 import { prepareLegacyTaskPackage, replaceFixtureTaskPackage, publicationPauseJourney } from './adaptive-task-publication-session.mjs'
@@ -22,7 +23,8 @@ const manifests = args.filter(arg => arg !== '--phase2' && arg !== '--current-ho
 assert.notEqual(phase2, currentHostPaused, 'Select --current-host-paused or --phase2')
 assert.ok(manifests.length <= 1 && !manifests.some(arg => arg.startsWith('--')))
 const f = manifests[0] ? JSON.parse(await readFile(resolve(manifests[0]), 'utf8'))
-  : await prepareTaskSession(root, currentHostPaused ? '0.2.1-rc.5' : undefined)
+  : await prepareTaskSession(root, currentHostPaused ? dshPluginApi.version : undefined)
+if (currentHostPaused) assert.equal(f.version, dshPluginApi.version)
 assert.match(f.directory, /\/codex-task-session-[^/]+$/)
 for (const name of ['home', 'workspace', 'install', 'source']) assert.equal(f[name], join(f.directory, name))
 assert.equal(JSON.parse(await readFile(join(f.directory, 'fixture-owner.json'), 'utf8')).kind, 'codex-task-session-offline')
@@ -133,21 +135,37 @@ async function picker(kind, choice) {
   await page.getByRole('menuitem', { name: new RegExp(`^${kind} `) }).click()
   await page.getByRole('menuitemradio', { name: choice, exact: true }).click()
 }
-async function currentHostPausedJourney() {
+async function verifyPausedSession() {
   await page.locator('[data-composer-input][contenteditable="true"]').waitFor()
   assert.equal(await page.getByRole('button', { name: 'Model choice', exact: true }).count(), 0)
-  assert.equal(await page.getByRole('button', { name: 'Existing task controls', exact: true }).count(), 0)
-  await until(() => taskReads.at(-1)?.url !== undefined, 'Current Session task state was not read')
-  const taskUrl = taskReads.at(-1).url
+  // The admitted alpha.4 Chat host has no verified saved-Task ownership.
+  // A read must fail closed and expose only the recovery diagnostic.
+  const recovery = page.getByRole('button', { name: 'Existing task controls', exact: true })
+  await recovery.waitFor()
+  const [response] = await Promise.all([
+    page.waitForResponse(res => new URL(res.url()).pathname === path && res.request().method() === 'GET'),
+    recovery.click(),
+  ])
+  const taskUrl = response.url()
+  assert.equal(response.status(), 409)
   const stateResponse = await context.request.get(taskUrl)
-  assert.equal(stateResponse.status(), 200)
-  const state = await stateResponse.json()
-  assert.equal(state.mode, 'off')
-  assert.equal(state.canStart, false)
+  assert.equal(stateResponse.status(), 409)
+  assert.deepEqual(await stateResponse.json(), { error: 'TASK_HOST_OWNERSHIP_UNVERIFIED' })
+  const dialog = page.getByRole('dialog', { name: 'Existing task recovery' })
+  await dialog.getByRole('alert').filter({ hasText: 'Task state is unconfirmed.' }).waitFor()
+  assert.deepEqual(await dialog.getByRole('button').allTextContents(), ['Read state again', 'Close'])
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  assert.deepEqual(mutations, [])
   const sessionId = new URL(taskUrl).searchParams.get('sessionId')
   assert.ok(sessionId)
+  return sessionId
+}
+async function currentHostPausedJourney() {
+  await until(() => taskReads.at(-1)?.url !== undefined, 'Current Session task state was not read')
+  const sessionId = await verifyPausedSession()
+  pass('unverified Task ownership permits a diagnostic read and no mutation controls')
   const mutation = await context.request.post(host.origin + path, { headers: { origin: host.origin }, data: {
-    sessionId, action: 'start', revision: state.revision, operationId: randomUUID(),
+    sessionId, action: 'start', revision: 0, operationId: randomUUID(),
     models: ['gpt-5.6-sol'], efforts: { 'gpt-5.6-sol': ['medium'] }, maximumRequests: 1,
   } })
   assert.equal(mutation.status(), 409)
@@ -156,8 +174,8 @@ async function currentHostPausedJourney() {
   pass('stock current DSH Session renders ordinary Composer but rejects paused task activation')
   await page.getByRole('button', { name: 'New session', exact: true }).last().click()
   await page.getByRole('textbox', { name: /^Describe what you want to build/ }).waitFor()
-  assert.equal(await page.getByRole('button', { name: 'Model choice', exact: true }).count(), 0)
-  assert.equal(await page.getByRole('button', { name: 'Existing task controls', exact: true }).count(), 0)
+  await verifyPausedSession()
+  assert.equal((await requests()).length, 0)
   pass('fresh Session exposes no paused automation controls')
 }
 try {
