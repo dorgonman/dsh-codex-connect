@@ -28,6 +28,26 @@ On 2026-11-17, npm `latest` moved to `0.2.0-alpha.15`, and `alpha` still pointed
 - Preserve every unrelated profile dependency and patch row.
 - Do not start login unless the user explicitly asks to authenticate.
 
+## Maintained 0.3.0-rc.1 Host
+
+Pin the maintained Git commit. The package version alone cannot identify the
+adapter build. With the dependencies installed, run `pnpm run build` followed
+by `pnpm run test:maintained-host <built-harness-checkout>` on the Host's Node
+runtime. This checks the compiled plugin in a temporary profile, including
+catalog loading, pending status, model resolution and request preparation
+for GPT-6.3-Astra and the rest of the bundled catalog.
+It exercises missing, malformed and rejected authorization with synthetic
+responses and sockets blocked. Live account access needs separate verification.
+
+Each home uses its own OAuth store by default. To share an existing account
+store, place the absolute local directory containing the existing OAuth document
+in `$DSH_HOME/.openai-codex-auth-home` in the second home. Use a regular UTF-8
+file readable and writable only by its owner. Restart that Host after changing
+the selection. The selector contains only the directory, never a credential.
+Both homes then use the same writer lock, account selection and sign-out state.
+Trusted origins, task files, image assets and sessions remain local. Remove the
+selector and restart to use the original local account store again.
+
 ## Install and validate
 
 ### Select an exact version before installation

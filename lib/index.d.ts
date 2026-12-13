@@ -27,7 +27,7 @@ type OpenAICodexReasoningEffort = typeof OPENAI_CODEX_REASONING_EFFORTS[number];
 type OpenAICodexAccountProfileSource = 'oauth' | 'generated';
 /** Provider route and pi-ai provider id owned by this bundle. */
 export declare const OPENAI_CODEX_PROVIDER = "openai-codex";
-/** Basename of the OAuth document inside the Harness home. */
+/** Basename of the OAuth document inside the selected account directory. */
 export declare const OPENAI_CODEX_AUTH_FILENAME = ".openai-codex-auth.json";
 /** Maximum number of stored OpenAI Codex accounts. */
 export declare const OPENAI_CODEX_ACCOUNT_LIMIT = 16;
@@ -48,7 +48,9 @@ interface CapturedOpenAICodexAccount extends CredentialStore {
   captureActiveAccount(): Promise<CapturedOpenAICodexAccount>;
 }
 /**
- * Resolve the default OAuth document path.
+ * Select only the OAuth store. A local operator may point two homes at the
+ * same document, so both writers use the same lock even during token rotation.
+ * Never follow another home's selection recursively.
  * @param dshHome - optional Harness-home override.
  * @returns the absolute owner-only document path.
  */
@@ -60,7 +62,7 @@ export declare class OpenAICodexCredentialStore implements CredentialStore {
   /** Owner-only version-1 rollback copy, created at the first migration write. */
   readonly version1BackupFilename: string;
   /**
-   * @param filename - explicit document path, defaulting under `$DSH_HOME`.
+   * @param filename - explicit document path, otherwise selected by the local Harness home.
    */
   constructor(filename?: string);
   /** Read and validate the current document without acquiring the writer lock. */

@@ -9,7 +9,8 @@ import './message-source.ts'
 import type { Context, Fiber, Volatile } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { randomUUID } from 'node:crypto'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
+import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import z from '@deepseek-ai/schemastery'
 import { RetryPolicySchema, resolveRetryPolicy } from '@deepseek-ai/dsh-llm'
 import type { RetryPolicyConfig } from '@deepseek-ai/dsh-llm'
@@ -27,7 +28,7 @@ import { resolveOpenAICodexPreflightConfig } from './preflight-activity.ts'
 import type { OpenAICodexPreflightConfig } from './preflight-activity.ts'
 import { OPENAI_CODEX_AUTHORIZATION_TIMEOUT_MS, registerOpenAICodexAuthRoutes } from './auth-routes.ts'
 import { registerOpenAICodexProxyRoutes } from './proxy-routes.ts'
-import { OPENAI_CODEX_TRUSTED_ORIGINS_FILENAME, OpenAICodexTrustedOriginsStore } from './trusted-origins.ts'
+import { OpenAICodexTrustedOriginsStore } from './trusted-origins.ts'
 import { registerOpenAICodexUpdateRoutes } from './update-routes.ts'
 import { parseOpenAICodexSpeedDefault } from './speed-mode-contract.ts'
 import type { OpenAICodexSpeedMode } from './speed-mode-contract.ts'
@@ -444,13 +445,11 @@ export function apply(ctx: Context, config: Config | VolatileConfig): void {
   let proxyWasActive = resolveProviderProxyUrl() !== undefined
   const credentials = new OpenAICodexCredentialStore()
   const imageAssets = new OpenAICodexImageAssetStore()
-  const trustedOrigins = new OpenAICodexTrustedOriginsStore(
-    join(dirname(credentials.filename), OPENAI_CODEX_TRUSTED_ORIGINS_FILENAME),
-  )
+  const trustedOrigins = new OpenAICodexTrustedOriginsStore()
   const fastMode = createConversationSpeedRegistry(ctx)
   registerOpenAICodexFastModeDefaults(ctx, fastMode, () => resolveOpenAICodexSettings(current()),
     async () => (await credentials.accounts()).find(account => account.active)?.accountKey)
-  const taskDirectory = join(dirname(credentials.filename), 'codex-connect-tasks')
+  const taskDirectory = join(resolveDshHome(), 'codex-connect-tasks')
   const tasks = new AdaptiveTaskControlRuntime(ctx, {
     directory: taskDirectory,
     artifacts: identity => new TaskDelegationArtifacts(join(taskDirectory,

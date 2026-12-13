@@ -3,7 +3,7 @@ import { selectPersistencePlugin } from './persistence-plugin-fixture.mjs'
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
-import { open, readFile, writeFile, mkdtemp, rm, readdir, stat } from 'node:fs/promises'
+import { open, readFile, writeFile, mkdtemp, rm, readdir } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process'
 import { zstdDecompressSync } from 'node:zlib'
 import { isCompactCheckpointSource } from '@deepseek-ai/dsh-compaction'
 import { readVerifiedDurableRuntime } from './native-compaction-runtime.mjs'
+import { privateProbeDirectory } from './native-compaction-private-directory.mjs'
 import { diagnoseRecall, describeRecallPayload } from './native-compaction-recall-diagnostics.mjs'
 import { parseDurableArgs, stagesForCase, claimControlledRun, controlledBaselinePrompt, extractAssistantTarget, assertControlledBaseline, assertControlledPayload, newAssistantText, jsonlContainsCheckpoint, controlledFixtureItem, corruptControlledPayload, ANCHOR_PROMPT, CONTINUATION_PROMPT } from './native-compaction-controlled-cases.mjs'
 
@@ -306,7 +307,7 @@ async function main() {
     if (LIVE && caseName !== 'oversized-user') await claimControlledRun(fileURLToPath(new URL('../.remember-acceptance-runs', import.meta.url)), runId, caseName)
     fingerprint = LIVE ? (await readLogin()).fingerprint : undefined
     root = await mkdtemp(join(tmpdir(), 'codex-native-durable-'))
-    if (((await stat(root)).mode & 0o077) !== 0) fail('TEMP_DIRECTORY_UNSAFE')
+    if (!await privateProbeDirectory(root, true)) fail('TEMP_DIRECTORY_UNSAFE')
     // A fixed synthetic label guarantees the case-only fixture has letters; live targets stay random.
     await save(join(root, 'state.json'), { live: LIVE, caseName, fault, runId, runtime_versions: result.runtime_versions,
       label: caseName === 'assistant-origin' ? null : caseName === 'retained-user' ? `A${randomBytes(6).toString('hex').toUpperCase().slice(0, 11)}` : recallCase === undefined ? randomBytes(6).toString('hex').toUpperCase() : 'A1B2C3D4E5F6',

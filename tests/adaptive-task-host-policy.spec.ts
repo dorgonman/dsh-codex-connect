@@ -1,3 +1,4 @@
+import { basename, dirname } from 'node:path'
 import { beforeEach, expect, it, vi } from 'vitest'
 const { read } = vi.hoisted(() => ({ read: vi.fn() }))
 vi.mock('node:fs', async original => ({ ...await original<typeof import('node:fs')>(), readFileSync: read }))
@@ -6,7 +7,7 @@ let versions: Record<string, string | undefined>
 beforeEach(() => {
   versions = { 'dsh-agent': '0.2.1-alpha.1', 'dsh-agent-loop': '0.2.1-alpha.1', 'dsh-tools': '0.2.1-alpha.1' }
   read.mockReset().mockImplementation((filename: string) => {
-    const name = filename.split('/').at(-2)!
+    const name = basename(dirname(filename))
     if (versions[name] === undefined) throw new Error('metadata missing')
     return JSON.stringify({ name: '@deepseek-ai/' + name, version: versions[name] })
   })
@@ -69,7 +70,7 @@ it.each(['0.2.2-rc.2', '0.2.2-rc.3'])('rejects a foreign %s subagent manifest an
   for (const name of Object.keys(versions)) versions[name] = version
   versions['dsh-subagent'] = version
   read.mockImplementation((filename: string) => {
-    const name = filename.split('/').at(-2)!
+    const name = basename(dirname(filename))
     return JSON.stringify({ name: name === 'dsh-subagent' ? 'foreign' : '@deepseek-ai/' + name, version: versions[name] })
   })
   expect(() => taskHostUsesSubagentOwnership()).toThrow('TASK_HOST_VERSION_MISMATCH')
@@ -91,8 +92,8 @@ it.each(['dsh-agent', 'dsh-agent-loop', 'dsh-tools', 'dsh-subagent'])('rejects m
     expect(() => taskHostUsesSubagentOwnership()).toThrow('TASK_HOST_VERSION_MISMATCH')
   }
 })
-it('keeps Task ownership unavailable after general DSH 0.2.3-alpha.2 admission', () => {
-  for (const key of [...Object.keys(versions), 'dsh-subagent']) versions[key] = '0.2.3-alpha.2'
+it.each(['0.2.3-alpha.2', '0.3.0-rc.1'])('keeps Task ownership unavailable on DSH %s', version => {
+  for (const key of [...Object.keys(versions), 'dsh-subagent']) versions[key] = version
   expect(taskHostUsesSubagentOwnership()).toBe(false)
   expect(() => assertVerifiedTaskHostOwnership()).toThrow('TASK_HOST_OWNERSHIP_UNVERIFIED')
 })

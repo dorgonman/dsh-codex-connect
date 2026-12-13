@@ -14,6 +14,7 @@ import type { ResolvedPiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import type { OpenAICodexCredentialStore } from './store.ts'
 import { readOpenAICodexRequestAuth } from './auth.ts'
+import { OpenAICodexRequestAuthError } from './auth-error.ts'
 import { ConversationSpeedRegistry } from './conversation-speed.ts'
 import { currentCapturedSpeed, currentSpeedRequestAccount, recordSpeedRequestAccount, streamWithSpeedRequestScope } from './speed-request-scope.ts'
 import { projectOpenAICodexSpeedPayload } from './speed-mode-contract.ts'
@@ -100,6 +101,21 @@ function rejectRetiredReserve(provider: string, model: string): void {
   }
 }
 
+/** The Host preserves LlmError facts and treats arbitrary SDK error codes as UNKNOWN. */
+function throwRequestAuthFailure(error: unknown): never {
+  if (!(error instanceof OpenAICodexRequestAuthError)) throw error
+  switch (error.code) {
+    case 'REAUTH_REQUIRED':
+      throw new LlmError('OpenAI Codex authorization expired or was revoked. Sign in again in Codex Connect.', 'ACCOUNT_SIGN_IN_REQUIRED')
+    case 'AUTH_FAILED':
+      throw new LlmError('OpenAI Codex could not verify the account. Check the connection and try again.', 'AUTH')
+    case 'INVALID_CREDENTIAL':
+    case 'MISSING_CREDENTIAL':
+    case 'ABORTED':
+      throw new LlmError(error.message, error.code)
+  }
+}
+
 function requestProvider(
   provider: Provider,
   fastMode?: FastModeRegistry,
@@ -140,7 +156,7 @@ function requestProvider(
   }
 }
 
-/** Build the pi-ai profile with the model-error index required by DSH 0.1.7-rc.1. */
+/** Include the maintained Host fields absent from the compilation SDK. */
 export function createOpenAICodexProfile(
   provider: Provider,
   fastMode?: FastModeRegistry,
@@ -154,6 +170,9 @@ export function createOpenAICodexProfile(
   reasoningEffort?: OpenAICodexReasoningEffort,
 ): ResolvedPiAiProviderProfile & {
   piProvider: Provider
+  pendingModels: ReadonlyMap<string, { name: string; reason: string }>
+  maxRequestImages: number
+  imageOffloadCountQuantum: number
   requestImageBudgetCount: number
   maxImageBytes: number
 } {
@@ -166,13 +185,17 @@ export function createOpenAICodexProfile(
     transport: OPENAI_CODEX_TRANSPORT,
     streamIdleTimeoutMs: preflight?.hostIdleTimeoutMs ?? OPENAI_CODEX_STREAM_IDLE_TIMEOUT_MS,
     maxRequestImageBytes: OPENAI_CODEX_MAX_REQUEST_IMAGE_BYTES,
+    maxRequestImages: 50,
+    imageOffloadCountQuantum: 10,
     requestImageBudgetCount: OPENAI_CODEX_REQUEST_IMAGE_BUDGET_COUNT,
     requestImagePixelBudget: OPENAI_CODEX_REQUEST_IMAGE_PIXEL_BUDGET,
     requestImageMaxBytes: OPENAI_CODEX_REQUEST_IMAGE_MAX_BYTES,
     maxImageBytes: OPENAI_CODEX_REQUEST_IMAGE_MAX_BYTES,
     retryPolicy,
     ...(reasoningEffort === undefined ? {} : { reasoning: reasoningEffort }),
-    configuredMaxTokens: new Map(),
+    configuredMaxTokens: new Map<string, number>(),
+    // Codex advertises only its own executable models. Other routes own their holds.
+    pendingModels: new Map<string, { name: string; reason: string }>(),
     modelErrors: new Map<string, string>(),
     piProvider: requestProvider(effectiveProvider, fastMode, proxyManager, resolveProxyUrl, backendRequests, wrapProvider, preflight),
   }
@@ -337,7 +360,7 @@ export function createOpenAICodexAdapter(
     profiles: currentProfiles,
     resolveApiKey: async () => {
       const operation = async () => {
-        const auth = await readOpenAICodexRequestAuth(credentials)
+        const auth = await readOpenAICodexRequestAuth(credentials).catch(throwRequestAuthFailure)
         recordSpeedRequestAccount(auth.accountId)
         return auth.access
       }

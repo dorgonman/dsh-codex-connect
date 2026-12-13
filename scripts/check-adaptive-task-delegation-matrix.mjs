@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { isSubagentRecoveryHost, isRecoveryHost, recoveryRuntimePackages, assertRecoveryCrashes } from './adaptive-task-recovery-contract.mjs'
-import { checkRecoveryCrashes } from './check-adaptive-task-recovery-crashes.mjs'
+import { buildRecoveryWorker, checkRecoveryCrashes } from './check-adaptive-task-recovery-crashes.mjs'
 import { verifiedTaskHostVersions } from '../src/adaptive-task-host-versions.mjs'
 import { dshHostNodeRange, dshHostSupportsNode } from '../src/dsh-admission.mjs'
 /** Exact-host Phase 2 synthetic matrix. This is separate from the Phase 1 matrix. */
@@ -52,6 +52,7 @@ async function main() {
     assert.ok(files.includes('adaptive-task-recovery.fixture.mjs'), 'missing recovery bundle entry')
     const manifest = await Promise.all(files.map(async name => [name, hash(await readFile(join(bundle, name)))]))
     const bundleDigest = hash(JSON.stringify(manifest))
+    const crashWorker = await buildRecoveryWorker(root)
     for (const version of versions) {
       console.error(`Phase 2 ${process.version} / ${version}: preparing exact runtime`)
       const host = join(root, version); await mkdir(join(host, 'tests'), { recursive: true })
@@ -106,7 +107,7 @@ async function main() {
       assert.deepEqual(actual.packages, identity.packages); assert.equal(actual.node, process.version)
       const network = JSON.parse(await readFile(join(host, 'network.json'), 'utf8')); assert.equal(network.pid, actual.pid); assert.equal(network.attempts, 0)
       console.error(`Phase 2 ${process.version} / ${version}: ${cases.length} recovery tests passed; verifying crash boundaries`)
-      const crashes = await checkRecoveryCrashes(host); assertRecoveryCrashes(crashes)
+      const crashes = await checkRecoveryCrashes(host, crashWorker); assertRecoveryCrashes(crashes)
       reports.push({ version, profile: 'recovery-only', bundleDigest, cases, tests: result.numTotalTests,
         pid: actual.pid, node: actual.node, installer: { npm: manager.stdout.trim(), peerChecks: true },
         runtimePackages: actual.packages, crashes, syntheticOnly: true, realProviderDispatches: 0,

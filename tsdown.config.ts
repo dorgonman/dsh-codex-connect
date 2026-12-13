@@ -30,6 +30,15 @@ const semverCoverageComment = {
   },
 }
 
+// pnpm hashes long peer directories on Windows. Keep the CLI's source labels
+// independent of the platform while retaining the package name and file path.
+const stableHostPaths = {
+  name: 'stable-host-paths',
+  renderChunk(code: string) {
+    return code.replace(/^\/\/ node_modules\/\.pnpm\/[^/\r\n]+\/node_modules\/(?=@deepseek-ai\/)/gmu, '// node_modules/')
+  },
+}
+
 export default [
   {
     entry: {
@@ -78,7 +87,7 @@ export default [
     fixedExtension: false,
     dts: false,
     clean: false,
-    plugins: [semverCoverageComment],
+    plugins: [semverCoverageComment, stableHostPaths],
     deps: { alwaysBundle: [/.*/u] },
     define: {
       __CODEX_CONNECT_VERSION__: JSON.stringify(PACKAGE_VERSION),

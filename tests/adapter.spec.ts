@@ -72,6 +72,13 @@ describe('OpenAI Codex rc.2 adapter profile', () => {
     expect(Config({ models: [] }).models.get()).toEqual([])
   })
 
+  it('keeps a separate pending index for each Codex profile snapshot', () => {
+    const first = createOpenAICodexProfile(openaiCodexProvider())
+    const second = createOpenAICodexProfile(openaiCodexProvider())
+    expect(first.pendingModels.size).toBe(0)
+    expect(second.pendingModels).not.toBe(first.pendingModels)
+  })
+
   it('supplies all request-image defaults required by ResolvedPiAiProviderProfile', () => {
     const profile = createOpenAICodexProfile(openaiCodexProvider())
 
@@ -81,6 +88,8 @@ describe('OpenAI Codex rc.2 adapter profile', () => {
     expect(profile.requestImageMaxBytes).toBe(OPENAI_CODEX_REQUEST_IMAGE_MAX_BYTES)
     expect(profile.maxImageBytes).toBe(OPENAI_CODEX_REQUEST_IMAGE_MAX_BYTES)
     expect(profile.maxRequestImageBytes).toBe(20 * 1024 * 1024)
+    expect(profile.maxRequestImages).toBe(50)
+    expect(profile.imageOffloadCountQuantum).toBe(10)
     expect(profile.requestImageBudgetCount).toBe(20)
     expect(profile.requestImagePixelBudget).toBe(2048 * 2048)
     expect(profile.requestImageMaxBytes).toBe(1024 * 1024)

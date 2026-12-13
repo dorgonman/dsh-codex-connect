@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtemp, rm, readFile, symlink } from 'node:fs/promises'
+import { chmod, mkdtemp, readdir, rm, readFile, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -88,15 +88,27 @@ it('requires a new assistant event even when the historical answer is correct', 
   expect(() => newAssistantText([event, { type: 'user/message', seq: 8 }], 7)).toThrow('AGENT_TURN_FAILED')
   expect(newAssistantText([event, { ...event, seq: 9 }], 8)).toBe(target)
 })
+it('refuses an existing unprotected ledger without repairing it or writing a claim', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'controlled-run-unprotected-'))
+  try {
+    // Windows inherits its temp parent ACL. POSIX mkdtemp starts owner-only.
+    if (process.platform !== 'win32') await chmod(root, 0o755)
+    await expect(claimControlledRun(root, 'attempt', 'assistant-origin')).rejects.toThrow('RUN_LEDGER_UNSAFE')
+    await expect(claimControlledRun(root, 'retry', 'retained-user')).rejects.toThrow('RUN_LEDGER_UNSAFE')
+    expect(await readdir(root)).toEqual([])
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
 it('claims a future run once, persists across cleanup, and does not allow cross-case reuse', async () => {
   const root = await mkdtemp(join(tmpdir(), 'controlled-run-claim-'))
+  const ledger = join(root, 'ledger')
   try {
-    await claimControlledRun(root, 'same-attempt', 'assistant-origin')
-    expect(JSON.parse(await readFile(join(root, 'same-attempt.json'), 'utf8'))).toMatchObject({ maximum_dispatches: 4, state: 'claimed-no-retry' })
-    await expect(claimControlledRun(root, 'same-attempt', 'retained-user')).rejects.toThrow('RUN_ALREADY_CLAIMED_NO_RETRY')
-    const link = `${root}-link`
+    await claimControlledRun(ledger, 'same-attempt', 'assistant-origin')
+    expect(JSON.parse(await readFile(join(ledger, 'same-attempt.json'), 'utf8'))).toMatchObject({ maximum_dispatches: 4, state: 'claimed-no-retry' })
+    await expect(claimControlledRun(ledger, 'same-attempt', 'retained-user')).rejects.toThrow('RUN_ALREADY_CLAIMED_NO_RETRY')
+    const link = join(root, 'ledger-link')
     try {
-      await symlink(root, link)
+      await symlink(ledger, link, process.platform === 'win32' ? 'junction' : 'dir')
       await expect(claimControlledRun(link, 'other-attempt', 'assistant-origin')).rejects.toThrow('RUN_LEDGER_UNSAFE')
     } finally { await rm(link, { force: true }) }
   } finally { await rm(root, { recursive: true, force: true }) }

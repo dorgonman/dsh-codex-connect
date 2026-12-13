@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { readFile, mkdir, mkdtemp, rm, copyFile } from 'node:fs/promises'
+import { readFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -10,14 +10,23 @@ import { build } from 'tsdown'
 import { runBoundedCommand } from './bounded-command.mjs'
 import { scrubCanaryEnvironment } from './canary-environment.mjs'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-export async function checkRecoveryCrashes(host) {
+// Every host must execute the same crash worker bytes.
+export async function buildRecoveryWorker(root) {
+  const out = join(root, 'crash-bundle')
+  await build({ config: false, entry: { worker: join(ROOT, 'scripts/adaptive-task-recovery-crash-fixture.ts') }, outDir: out,
+    platform: 'node', target: 'es2024', format: 'esm', dts: false, clean: true, report: false, logLevel: 'silent', deps: { neverBundle: true } })
+  return readFile(join(out, 'worker.mjs'))
+}
+
+export async function checkRecoveryCrashes(host, sharedWorker) {
   const root = await mkdtemp(join(tmpdir(), 'alpha3-recovery-boundaries-')), reports = []
   try {
-    const out = join(root, 'bundle')
-    await build({ config: false, entry: { worker: join(ROOT, 'scripts/adaptive-task-recovery-crash-fixture.ts') }, outDir: out,
-      platform: 'node', target: 'es2024', format: 'esm', dts: false, clean: true, report: false, logLevel: 'silent', deps: { neverBundle: true } })
-    const source = join(out, 'worker.mjs'), bundleSha256 = createHash('sha256').update(await readFile(source)).digest('hex')
-    const worker = join(host, 'tests', 'recovery-worker.mjs'); await copyFile(source, worker)
+    const source = sharedWorker ?? await buildRecoveryWorker(root)
+    const worker = join(host, 'tests', 'recovery-worker.mjs')
+    await writeFile(worker, source)
+    const installed = await readFile(worker)
+    assert.ok(installed.equals(source), 'crash worker changed during installation')
+    const bundleSha256 = createHash('sha256').update(installed).digest('hex')
     const require = createRequire(join(host, 'package.json'))
     const hostVersion = JSON.parse(await readFile(require.resolve('@deepseek-ai/dsh-agent/package.json'), 'utf8')).version
     for (const name of ['@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-agent-loop', '@deepseek-ai/dsh-tools']) {

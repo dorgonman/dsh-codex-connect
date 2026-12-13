@@ -58,11 +58,21 @@ it('artifacts reject symlink directories, hardlinks, public modes, traversal and
   const digest = await store.put({ ok: true }), file = join(path, digest + '.json')
   await link(file, join(f.root, 'copy.json'))
   await expect(store.get(digest)).rejects.toThrow('TASK_ARTIFACT_UNSAFE')
-  await rm(join(f.root, 'copy.json')); await chmod(file, 0o644)
-  await expect(store.get(digest)).rejects.toThrow('TASK_ARTIFACT_UNSAFE')
-  await chmod(file, 0o600); await chmod(path, 0o755)
-  await expect(store.get(digest)).rejects.toThrow('TASK_ARTIFACT_UNSAFE')
-  await symlink(path, join(f.root, 'alias'))
+  await rm(join(f.root, 'copy.json'))
+  if (process.platform === 'win32') {
+    // Windows chmod controls the read-only attribute, not POSIX group or other access.
+    await chmod(file, 0o400)
+    try { await expect(store.get(digest)).resolves.toEqual({ ok: true }) }
+    finally { await chmod(file, 0o600) }
+  } else {
+    await chmod(file, 0o644)
+    await expect(store.get(digest)).rejects.toThrow('TASK_ARTIFACT_UNSAFE')
+    await chmod(file, 0o600)
+    await chmod(path, 0o755)
+    await expect(store.get(digest)).rejects.toThrow('TASK_ARTIFACT_UNSAFE')
+    await chmod(path, 0o700)
+  }
+  await symlink(path, join(f.root, 'alias'), process.platform === 'win32' ? 'junction' : 'dir')
   await expect(new TaskDelegationArtifacts(join(f.root, 'alias')).put({ ok: true })).rejects.toThrow('TASK_ARTIFACT_UNSAFE')
   expect(await readFile(file, 'utf8')).toBe('{"ok":true}')
 })

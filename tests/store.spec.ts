@@ -1,18 +1,23 @@
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CredentialStore, OAuthCredential } from '@earendil-works/pi-ai'
 import {
   OpenAICodexCredentialStore,
   OPENAI_CODEX_ACCOUNT_LIMIT,
+  OPENAI_CODEX_AUTH_FILENAME,
   OPENAI_CODEX_AUTH_DOCUMENT_LIMIT,
   OPENAI_CODEX_PROVIDER,
+  openAICodexAuthPath,
 } from '../src/store.ts'
+import { OpenAICodexTrustedOriginsStore, OPENAI_CODEX_TRUSTED_ORIGINS_FILENAME } from '../src/trusted-origins.ts'
+import { OpenAICodexImageAssetStore, OPENAI_CODEX_IMAGE_ASSET_DIRECTORY } from '../src/image-assets.ts'
 
 let root: string | undefined
 
 afterEach(async () => {
+  vi.unstubAllEnvs()
   if (root !== undefined) await rm(root, { recursive: true, force: true })
   root = undefined
 })
@@ -33,6 +38,46 @@ async function store(): Promise<OpenAICodexCredentialStore> {
 }
 
 describe('OpenAICodexCredentialStore', () => {
+  it('shares only the selected OAuth document and serializes refresh from both homes', async () => {
+    root = await mkdtemp(join(tmpdir(), 'codex-auth-homes-'))
+    const shared = join(root, 'shared')
+    const desktop = join(root, 'desktop')
+    await mkdir(desktop)
+    vi.stubEnv('DSH_HOME', desktop)
+    expect(openAICodexAuthPath()).toBe(join(desktop, OPENAI_CODEX_AUTH_FILENAME))
+    const web = new OpenAICodexCredentialStore(openAICodexAuthPath(shared))
+    await web.modify(OPENAI_CODEX_PROVIDER, async () => credential('initial'))
+    await writeFile(join(desktop, '.openai-codex-auth-home'), shared + '\n', { mode: 0o600 })
+    const local = new OpenAICodexCredentialStore()
+    expect(local.filename).toBe(web.filename)
+    expect(new OpenAICodexTrustedOriginsStore().filename).toBe(join(desktop, OPENAI_CODEX_TRUSTED_ORIGINS_FILENAME))
+    expect(new OpenAICodexImageAssetStore().root).toBe(join(desktop, OPENAI_CODEX_IMAGE_ASSET_DIRECTORY))
+    const snapshots = await Promise.all([web.captureActiveAccount(), local.captureActiveAccount()])
+    let rotations = 0
+    await Promise.all(snapshots.map(snapshot => snapshot.modify(OPENAI_CODEX_PROVIDER, async current => {
+      if (current?.type !== 'oauth' || current.access !== 'initial') return undefined
+      rotations++
+      return credential('renewed')
+    })))
+    expect(rotations).toBe(1)
+    expect(await web.read(OPENAI_CODEX_PROVIDER)).toMatchObject({ access: 'renewed' })
+    await expect(stat(join(desktop, OPENAI_CODEX_AUTH_FILENAME))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('rejects an invalid operator selection without falling back to a different account', async () => {
+    root = await mkdtemp(join(tmpdir(), 'codex-auth-invalid-'))
+    const selector = join(root, '.openai-codex-auth-home')
+    for (const value of ['', '../relative', root + '\n' + root, root.repeat(4097)]) {
+      await writeFile(selector, value, { mode: 0o600 })
+      expect(() => openAICodexAuthPath(root)).toThrow('.openai-codex-auth-home')
+    }
+    if (process.platform !== 'win32') {
+      await chmod(selector, 0o644)
+      await writeFile(selector, root)
+      expect(() => openAICodexAuthPath(root)).toThrow('readable beyond its owner')
+    }
+  })
+
   it.each(['active', 'captured'] as const)('does not mutate the %s store after cancellation while another writer holds the real file lock', async (kind) => {
     const auth = await store()
     await auth.modify(OPENAI_CODEX_PROVIDER, async () => credential('a', 'account-a'))

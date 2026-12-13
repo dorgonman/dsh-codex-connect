@@ -230,9 +230,15 @@ export function streamWithCodexRequestDiagnostics(
           if (next.done) return
           const chunk = next.value
           if (chunk.type === 'finish' && chunk.reason.kind === 'error' && chunk.reason.failure !== undefined && scope.current !== undefined) {
+            const failure = chunk.reason.failure
+            const message = failure.status === 401
+              ? 'OpenAI Codex rejected the account authorization. Sign in again in Codex Connect.'
+              : failure.status === 403
+                ? 'OpenAI Codex denied this request. Check model access for the selected account with your administrator.'
+                : failure.message
             yield { ...chunk, reason: { ...chunk.reason, failure: {
-              ...chunk.reason.failure,
-              message: chunk.reason.failure.message + '\n[Codex diagnostics: ' + JSON.stringify(scope.current) + ']',
+              ...failure,
+              message: message + '\n[Codex diagnostics: ' + JSON.stringify(scope.current) + ']',
             } } }
           } else yield chunk
         }
