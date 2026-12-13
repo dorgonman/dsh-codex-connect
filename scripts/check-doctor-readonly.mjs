@@ -3,7 +3,7 @@ import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { runBoundedCommand } from './bounded-command.mjs'
-import { dshPluginApi } from '../src/dsh-admission.mjs'
+import { dshHostSupportsNode, dshPluginApi } from '../src/dsh-admission.mjs'
 
 export async function checkReadonlyDoctor(fixture, pluginRoot, inheritedEnvironment) {
   fixture = await realpath(fixture)
@@ -103,9 +103,13 @@ syncBuiltinESMExports();
     }
   }
   await writeHostMetadata(modules)
-  const selected = await run(anchor, 0)
+  const supported = dshHostSupportsNode(version, process.version)
+  const expected = supported ? 'compatible' : 'incompatible'
+  const selected = await run(anchor, supported ? 0 : 1)
   if (selected.identity.scope !== 'selected-installation' || selected.identity.dshMetadataSource !== 'explicit-install-anchor'
-    || selected.compatibility?.status !== 'compatible') throw new Error('selected metadata was mistaken for a running Host')
+    || selected.compatibility?.node?.status !== expected || selected.compatibility.status !== expected) {
+    throw new Error('selected Host metadata or Node requirement mismatch')
+  }
   const invalid = await run(join(fixture, 'absent/package.json'), 1)
   if (invalid.compatibility?.status !== 'unknown' || invalid.identity.dshMetadataSource !== 'unknown') throw new Error('invalid anchor fell back to ambient metadata')
   const virtualModules = join(virtualArchive, 'node_modules')

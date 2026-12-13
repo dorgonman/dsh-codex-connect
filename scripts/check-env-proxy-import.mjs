@@ -3,7 +3,9 @@ import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const packageEntry = pathToFileURL(resolve('lib/index.js')).href
+const developmentSdk = new URL('./development-session-import.mjs', import.meta.url).href
 const child = spawnSync(process.execPath, [
+  '--import', developmentSdk,
   '--input-type=module',
   '--eval',
   `const symbol = Symbol.for('undici.globalDispatcher.1')
@@ -55,7 +57,7 @@ if (child.status !== 0) {
 
 process.stdout.write(`environment proxy import: ${child.stdout}\n`)
 
-const custom = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+const custom = spawnSync(process.execPath, ['--import', developmentSdk, '--input-type=module', '--eval', `
 const symbol = Symbol.for('undici.globalDispatcher.1')
 const custom = {
   dispatch(options, handler) {

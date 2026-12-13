@@ -40,8 +40,9 @@ try {
   const env = scrubCanaryEnvironment(process.env)
   delete env.NODE_OPTIONS
   delete env.NODE_PATH
+  const developmentSdk = new URL('./development-session-import.mjs', import.meta.url).href
   const result = await runBoundedCommand(process.execPath,
-    ['--input-type=module', '--eval', "await import('dsh-codex-connect'); console.log('imported')"],
+    ['--import', developmentSdk, '--input-type=module', '--eval', "await import('dsh-codex-connect'); console.log('imported')"],
     { cwd: fixture, env, timeoutMs: 15_000, maxBuffer: 8192 })
   if (result.error || result.cleanupError || result.status !== 0 || result.stdout.trim() !== 'imported') {
     const missing = result.stderr.match(/Cannot find package '([^'\r\n]+)'/u)?.[1]
