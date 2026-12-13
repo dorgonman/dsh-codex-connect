@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
+import { fixtureDshVersion } from './runtime-identity-fixtures.ts'
 
 const install = await readFile(new URL('../INSTALL.md', import.meta.url), 'utf8')
 const compatibility = JSON.parse(await readFile(new URL('../verified-compatibility.json', import.meta.url), 'utf8'))
@@ -30,9 +31,11 @@ describe('installation version guidance', () => {
       !entry.verifiedDshVersions.includes(version))).toBe(true)
   })
 
-  it('retires the four oldest source pairings', async () => {
+  it('admits only the maintained host and keeps historical pairings out of the source manifest', async () => {
     const declared = JSON.parse(await readFile(new URL('../compatibility.json', import.meta.url), 'utf8'))
-    expect(declared.dshPluginApi.versions).toEqual(alpha17Hosts)
+    expect(declared.dshPluginApi.admission).toEqual({ exact: true })
+    expect(declared.dshPluginApi.version).toBe(fixtureDshVersion)
+    expect(declared.dshPluginApi.versions).toEqual([fixtureDshVersion])
   })
 
   it('preserves historical pairings including the first rc.5 support', () => {
