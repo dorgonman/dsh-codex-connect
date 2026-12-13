@@ -1,6 +1,6 @@
 /** Offline aggregation of request journals. Missing observations never become zero-cost work. */
-import { constants } from 'node:fs'
-import { open } from 'node:fs/promises'
+import { constants, type BigIntStats } from 'node:fs'
+import { lstat, open } from 'node:fs/promises'
 import type { RequestMetricEvent, RequestMetricFinish, RequestMetricStart, RequestMetricUsage } from './request-metrics.ts'
 
 const record = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -33,19 +33,32 @@ export interface MetricJournal {
   events: RequestMetricEvent[]
   truncatedTail: boolean
 }
+
+function sameJournal(expected: BigIntStats, actual: BigIntStats): boolean {
+  return actual.isFile() && actual.dev === expected.dev && actual.ino === expected.ino
+}
+
 /** Bounded regular-file reads; a live/crashed final partial line is disclosed, not silently counted. */
 export async function readMetricJournal(filename: string): Promise<MetricJournal> {
-  const file = await open(filename, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  // Windows does not expose O_NOFOLLOW. Check the leaf before opening and bind it to the descriptor.
+  const before = await lstat(filename, { bigint: true })
+  if (!before.isFile() || before.ino <= 0n) throw new Error('Invalid metrics journal file type or identity')
+  const flags = process.platform === 'win32' ? 0 : constants.O_NOFOLLOW | constants.O_NONBLOCK
+  const file = await open(filename, constants.O_RDONLY | flags)
   try {
-    const stat = await file.stat()
-    if (!stat.isFile() || stat.size > 64 * 1024 * 1024) throw new Error('Invalid metrics journal size or file type')
-    const buffer = Buffer.alloc(stat.size)
+    const stat = await file.stat({ bigint: true })
+    if (!sameJournal(before, stat) || !sameJournal(before, await lstat(filename, { bigint: true }))) {
+      throw new Error('Metrics journal changed during open')
+    }
+    if (stat.size > 64n * 1024n * 1024n) throw new Error('Invalid metrics journal size or file type')
+    const buffer = Buffer.alloc(Number(stat.size))
     let read = 0
     while (read < buffer.length) {
       const { bytesRead } = await file.read(buffer, read, buffer.length - read, read)
       if (bytesRead === 0) break
       read += bytesRead
     }
+    if (!sameJournal(before, await lstat(filename, { bigint: true }))) throw new Error('Metrics journal changed during read')
     const contents = buffer.toString('utf8', 0, read)
     const lines = contents.split('\n')
     const truncatedTail = lines.pop() !== ''

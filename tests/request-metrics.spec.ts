@@ -292,6 +292,7 @@ describe('offline report and command', () => {
   it('rejects symlink journals instead of following them', async () => {
     const { dir, metrics } = await setup()
     const link = join(dir, 'link.jsonl'); await symlink(metrics.filename, link)
-    await expect(readMetricJournal(link)).rejects.toBeDefined()
+    await expect(readMetricJournal(link)).rejects.toThrow('Invalid metrics journal file type or identity')
+    expect((await readMetricJournal(metrics.filename)).events).toHaveLength(1)
   })
 })
