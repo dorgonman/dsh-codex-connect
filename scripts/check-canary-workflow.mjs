@@ -34,7 +34,11 @@ assertContract('image fixture selects legacy runtime by declared dependency', im
 assertContract('image fixture selects current runtime without a version-prefix assumption', imageRuntimeService({ version: '1.0.0', dependencies: { '@deepseek-ai/dsh-ptc-runtime': 'fixture' } }) === 'ptcRuntime')
 const executorManifest = { name: '@deepseek-ai/dsh-tool-executor-ptc', version: 'fixture', peerDependencies: { '@deepseek-ai/dsh-ptc-runtime': 'fixture' } }
 assertContract('image fixture resolves the separated executor from the same Host', imageRuntimeService({ version: 'fixture' }, executorManifest) === 'ptcRuntime')
+const registryManifest = { ...executorManifest, name: '@deepseek-ai/dsh-tool-registry-ptc' }
+assertContract('image fixture resolves the PTC registry from the same Host', imageRuntimeService({ version: 'fixture' }, registryManifest) === 'ptcRuntime')
 for (const [label, manifest, executor] of [
+  ['mixed registry version', { version: 'fixture' }, { ...registryManifest, version: 'other' }],
+  ['wrong registry identity', { version: 'fixture' }, { ...registryManifest, name: '@deepseek-ai/dsh-tool-registry-native' }],
   ['mixed executor version', { version: 'fixture' }, { ...executorManifest, version: 'other' }],
   ['missing tools version', {}, { ...executorManifest, version: undefined }],
   ['wrong executor identity', { version: 'fixture' }, { ...executorManifest, name: '@deepseek-ai/dsh-tool-executor-native' }],
@@ -57,6 +61,14 @@ assertContract('legacy tools retain their internal executor', await ensureNative
 assertContract('separated tools install their official native executor', await ensureNativeToolExecution({
   tools: { setExecutor() {} }, async plugin(plugin) { executorPlugins++; assertContract('native executor plugin identity is retained', plugin === nativeExecutor) },
 }, importExecutor) === true && executorImports === 1 && executorPlugins === 1)
+let registryPlugins = 0
+const nativeRegistry = { apply() {} }
+assertContract('root-based tools install their native registry', await ensureNativeToolExecution({
+  tools: { setRoot() {} }, async plugin(plugin) { registryPlugins++; assertContract('native registry identity is retained', plugin === nativeRegistry) },
+}, async specifier => {
+  assertContract('native registry uses the official package', specifier === '@deepseek-ai/dsh-tool-registry-native')
+  return nativeRegistry
+}) === true && registryPlugins === 1)
 for (const phase of ['import', 'registration']) {
   const failure = new Error(`fixture ${phase} failure`)
   let rejected = false

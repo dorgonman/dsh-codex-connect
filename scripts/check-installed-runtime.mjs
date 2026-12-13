@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -138,8 +139,12 @@ export async function checkInstalledRuntime(profilePackagePath, hostPackagePath 
     }
     if (toolsManifest.version === '0.2.1-rc.5') await checkInstalledStockReview(importHost, OpenAICodex)
     const toolsModule = await importHost('@deepseek-ai/dsh-tools')
-    const separateExecutor = typeof toolsModule.default.prototype.setExecutor === 'function'
-      ? JSON.parse(await readFile(createRequire(hostPath).resolve('@deepseek-ai/dsh-tool-executor-ptc/package.json'), 'utf8')) : undefined
+    const prototype = toolsModule.default.prototype
+    const ptcPackage = typeof prototype.setRoot === 'function' ? '@deepseek-ai/dsh-tool-registry-ptc'
+      : typeof prototype.setExecutor === 'function' ? '@deepseek-ai/dsh-tool-executor-ptc' : undefined
+    const separateExecutor = ptcPackage === undefined ? undefined
+      : JSON.parse(await readFile(createRequire(hostPath).resolve(`${ptcPackage}/package.json`), 'utf8'))
+    if (separateExecutor !== undefined) assert.equal(separateExecutor.name, ptcPackage)
     const images = await checkInstalledImages(importHost, OpenAICodex, toolsManifest, separateExecutor)
 
     return {
